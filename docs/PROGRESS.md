@@ -110,3 +110,43 @@ settings:              'key',
 - La restricción "una sola sesión `in_progress`" se aplicará en `services/` (Fase 3) mediante `getInProgress()` dentro de una transacción; no hay índice único parcial.
 - PRs y estadísticas se derivan, nunca se guardan; su presentación en pantalla queda para Fase 5.
 - El checkbox de aceptación de `docs/PROGRESS.md` se actualiza al cierre de cada fase; no se agregaron dependencias nuevas.
+
+## Fase 2 — Catálogo de ejercicios y rutinas (completada)
+
+### Qué se hizo
+
+- Se agregaron `services/exercises.ts` y `services/routines.ts` para alinear validación, borrado/archivado, cascadas, duplicado y persistencia de borradores; `stores/exercisesStore.ts` y `stores/routinesStore.ts` orquestan la UI sin importar Dexie.
+- `data/errors.ts` define `DuplicateExerciseNameError` sin dependencias de Dexie; el repositorio Dexie mapea `ConstraintError`/`BulkError` a ese error tipado y el servicio lo convierte en validación inline en español.
+- `deleteOrArchive()` normaliza `order` 1..N de los días afectados al quitar un ejercicio de `routineDayExercises`; también se normalizan órdenes al guardar borradores de rutina y al reordenar en UI.
+- `domain/labels.ts` centraliza etiquetas es-AR y ayudas breves de músculos, equipamiento y tipo de carga.
+- UI nueva:
+  - Catálogo con búsqueda, filtro por músculo principal, toggle “Mostrar archivados”, alta/edición en pantalla propia, archivados en solo lectura y borrado con `ConfirmSheet` que explica qué pasa con el historial.
+  - `ExerciseFormFields` reutilizable con nombre único validado, secundarios sin duplicados ni músculo principal, equipamiento, tipo de carga con ayuda, chips `1,25` / `2,5` / `5` y descanso `60/90/120/180`.
+  - Rutinas con CRUD de rutina/día, N días, reorden con botones ≥48px, duplicado de día/rutina, confirmación al descartar cambios y edición de ejercicios por día con `parseRepRange`, `parseRirTarget`, descanso opcional con ayuda “Hereda: X s” y nota rápida.
+  - `ExercisePickerSheet` permite buscar/crear ejercicios dentro de un `BottomSheet` sobre el día, sin abandonar la vista ni perder el borrador.
+  - Bottom nav marca “Rutinas” como activa en rutas `/rutinas/*` y `/ejercicios/*`.
+- `deleteRoutine()` usa `deleteCascade` y limpia `settings.activeRoutineId` cuando coincide con la rutina borrada.
+- Duplicado de rutina/día fuerza `isSample: false` en todas las copias.
+
+### Decisiones
+
+- Ante conflicto entre texto de fase y SPEC/aclaraciones, prevalecieron las aclaraciones: `parseRepRange` (no `parseRange`), `deleteOrArchive()` (no `delete` crudo), `deleteCascade` para rutinas/días y cero Dexie fuera de `src/data/`.
+- `repRangeText` y `rirTargetText` son inputs `type="text"` (sin `inputmode="numeric"`) para permitir el guion en Android; `warmupSets`/`workingSets` siguen siendo numéricos porque no necesitan guion.
+- Los incrementos se muestran con `formatNumber` es-AR y se validan con `parseDecimal`.
+- `primaryMuscle` se excluye siempre de `secondaryMuscles` al guardar/validar.
+- El borrador de rutina/día se mantiene en `routinesStore` al navegar entre `RoutineFormView` y `RoutineDayEditorView`; crear un ejercicio desde el selector ocurre en un sheet sobre el día para no abandonar el borrador.
+- Ejercicios archivados se ocultan por defecto en catálogo/selectores; el toggle de catálogo los muestra solo para consulta, sin editar ni reactivar `nameKey`.
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 190 tests, `vite build`).
+- Tests nuevos: `tests/data/phase2.catalog-routines.spec.ts` cubre la prueba obligatoria (rutina + sesión con snapshot, editar nombre/incremento/loadType, borrar día, snapshots byte a byte intactos) y archivado con `deleteOrArchive()`, reorden de `order`, sesión intacta y nombre liberado; `tests/services/exercises.spec.ts` cubre validaciones y unicidad; `tests/services/routines.spec.ts` cubre validación, reorden/normalización, duplicado y limpieza de `activeRoutineId`.
+- `grep` de imports: no hay imports de Dexie ni `db` fuera de `src/data/`.
+- No se usó `parseRange` en capas de UI/servicios para reps/RIR.
+- Build sin warnings de dynamic import; lazy routes solo para vistas de formulario/editor.
+
+### Deuda conocida
+
+- La sesión en vivo, temporizador, estadísticas, peso, historial y backup siguen en estados vacíos o sin implementar (fases posteriores).
+- QA táctil real en Galaxy S24 pendiente; la verificación responsive de esta fase es por estructura/clases y build.
+- Algunos formularios usan inputs nativos en lugar de componentes reutilizables nuevos de Fase 0 (por ejemplo `select`/`checkbox`), con targets ≥48px; se puede refactorizar en QA sin cambiar comportamiento.

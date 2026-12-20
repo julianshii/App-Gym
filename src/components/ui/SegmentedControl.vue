@@ -6,7 +6,7 @@ type Option = {
 
 const props = defineProps<{
   modelValue: string
-  options: readonly Option[]
+  options: ReadonlyArray<Option>
   ariaLabel: string
 }>()
 

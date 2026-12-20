@@ -1,5 +1,6 @@
 import type { Table } from 'dexie'
 import type { GymDatabase, ExerciseRow } from '../../db'
+import { DuplicateExerciseNameError } from '../../errors'
 import type { Exercise } from '@/domain/types'
 import type { ExerciseRepository } from '../ports'
 import { nowIso } from './base'
@@ -7,6 +8,12 @@ import { nowIso } from './base'
 export function exerciseNameKey(name: string, archived: boolean): string | null {
   if (archived) return null
   return name.trim().toLowerCase()
+}
+
+function isConstraintError(error: unknown): boolean {
+  if (error === null || typeof error !== 'object') return false
+  const name = (error as { name?: unknown }).name
+  return name === 'ConstraintError' || name === 'BulkError'
 }
 
 export class DexieExerciseRepository implements ExerciseRepository {
@@ -31,6 +38,17 @@ export class DexieExerciseRepository implements ExerciseRepository {
     return exercise
   }
 
+  private async run<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work()
+    } catch (error) {
+      if (isConstraintError(error)) {
+        throw new DuplicateExerciseNameError()
+      }
+      throw error
+    }
+  }
+
   async get(id: string): Promise<Exercise | null> {
     const row = await this.table.get(id)
     return row === undefined ? null : this.toExercise(row)
@@ -42,7 +60,7 @@ export class DexieExerciseRepository implements ExerciseRepository {
   }
 
   async save(exercise: Exercise): Promise<Exercise> {
-    await this.table.put(this.toRow(exercise))
+    await this.run(() => this.table.put(this.toRow(exercise)))
     return exercise
   }
 
@@ -57,7 +75,7 @@ export class DexieExerciseRepository implements ExerciseRepository {
       createdAt: row.createdAt,
       updatedAt: nowIso(),
     }
-    await this.table.put(this.toRow(merged))
+    await this.run(() => this.table.put(this.toRow(merged)))
     return merged
   }
 
@@ -82,7 +100,26 @@ export class DexieExerciseRepository implements ExerciseRepository {
       async () => {
         const hasHistory =
           (await this.database.sessionExercises.where('exerciseId').equals(id).count()) > 0
+        const affectedDayIds = [
+          ...new Set(
+            (await this.database.routineDayExercises.where('exerciseId').equals(id).toArray()).map(
+              (item) => item.routineDayId,
+            ),
+          ),
+        ]
         await this.database.routineDayExercises.where('exerciseId').equals(id).delete()
+        for (const dayId of affectedDayIds) {
+          const remaining = await this.database.routineDayExercises
+            .where('routineDayId')
+            .equals(dayId)
+            .toArray()
+          remaining.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+          for (let index = 0; index < remaining.length; index += 1) {
+            if (remaining[index]?.order !== index + 1) {
+              await this.database.routineDayExercises.update(remaining[index]!.id, { order: index + 1 })
+            }
+          }
+        }
 
         if (hasHistory) {
           await this.database.exercises.update(id, {
