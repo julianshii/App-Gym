@@ -44,3 +44,69 @@
 - `docs/SPEC.md` continúa vacío; no se inventó contenido.
 - `npm install` reportó avisos de deprecación de `glob` transitivo y 7 vulnerabilidades moderadas en dependencias de desarrollo; no se aplicó `npm audit fix --force` porque haría cambios rompientes.
 - La verificación responsive se hizo por revisión de CSS/clases y build; conviene confirmar en el dispositivo Samsung Galaxy S24 durante QA manual.
+
+## Fase 1 — Dominio puro y capa de datos (completada)
+
+### Qué se hizo
+
+- `src/domain/types.ts` define todos los tipos del modelo (`Exercise`, `LoadType`, `Routine`, `RoutineDay`, `RoutineDayExercise`, `WorkoutSession`, `SessionExercise`, `SetLog`, `SetType`, `BodyWeightLog`, `Settings`) con fechas de calendario `YYYY-MM-DD` (`CalendarDate`) y timestamps ISO (`IsoTimestamp`).
+- Funciones puras en `src/domain/`: `load.ts` (`effectiveLoad`, `e1rm`, `relativeStrength`), `bodyWeight.ts` (`nearestBodyWeight`), `volume.ts` (`setVolume`, `sessionVolume`, `renumberSets`), `compare.ts` (`compareSets`), `prs.ts` (`findPRs`, `detectNewPRs`), `stats.ts` (`trend`, `movingAverageByDays`, `filterByRange`, `parseRange` de rango temporal, `parseRepRange`, `parseRirTarget`). `dates.ts` sumó `isCalendarDate`, `diffCalendarDays`, `compareCalendarDates`, `addCalendarDays` y `addCalendarMonths`.
+- `src/data/db.ts` implementa el esquema Dexie v1; `src/data/repositories/ports.ts` define los ports; `src/data/repositories/dexie/` las implementaciones; `src/data/index.ts` expone `createRepositories()`/`repositories` para inyección.
+- Operaciones multi-tabla en transacción: borrado en cascada de sesión/rutina/día, `deleteOrArchive` de ejercicios, `upsertByDate` de peso corporal y `deleteSampleData` con adopción.
+- Tests: 179 en total, incluyendo integración con fake-indexeddb.
+
+### Esquema Dexie v1 e índices
+
+```ts
+exercises:             'id, &nameKey',
+routines:              'id, name',
+routineDays:           'id, routineId, [routineId+order]',
+routineDayExercises:   'id, routineDayId, exerciseId, [routineDayId+order]',
+workoutSessions:       'id, date, status, [status+date]',
+sessionExercises:      'id, sessionId, exerciseId, [sessionId+order]',
+setLogs:               'id, sessionExerciseId, [sessionExerciseId+setType+setNumber]',
+bodyWeightLogs:        'id, &date',
+settings:              'key',
+```
+
+- `id`: primary key UUID en las 8 tablas de entidades; `settings` usa `key` como PK.
+- `&nameKey`: nombre normalizado (trim + minúsculas) único entre ejercicios **activos**; al archivar se graba `nameKey = null` y Dexie no lo indexa, por lo que libera el nombre sin borrar historial. Se calcula dentro del repositorio Dexie (`exerciseNameKey`), no en el modelo de dominio.
+- `name` en `routines`: listado/búsqueda; no único porque SPEC no lo exige.
+- `routineId` y `[routineId+order]`: días de una rutina en orden y cascada.
+- `routineDayId`, `exerciseId`, `[routineDayId+order]`: ejercicios ordenados por día, búsqueda inversa para borrar/archivar ejercicios y limpiar plantillas.
+- `date`, `status`, `[status+date]` en `workoutSessions`: sesiones por fecha local, detección de `in_progress` e historial cronológico. `status` es string (no booleano).
+- `sessionId`, `exerciseId`, `[sessionId+order]` en `sessionExercises`: ejercicios ordenados de la sesión, join para "última sesión completada por ejercicio" y detección de uso real de un ejercicio.
+- `sessionExerciseId` y `[sessionExerciseId+setType+setNumber]` en `setLogs`: referencia "última vez" por `(setType, setNumber)`, volumen por ejercicio de sesión y renumeración. El compuesto **no es único** para permitir renumerar sin colisiones transitorias dentro de una transacción.
+- `&date` en `bodyWeightLogs`: un registro por día calendario local.
+- **Sin índices booleanos**: `isSample`, `archived` y `completed` se filtran en memoria (`listActive`, `deleteSampleData`, etc.).
+- Toda operación multi-tabla usa `db.transaction('rw', tablaArray, work)`; cualquier cambio de esquema requiere bump de versión y migración.
+
+### Decisiones
+
+- Ante cualquier conflicto entre el prompt de la fase y `docs/SPEC.md`, prevalece SPEC (actualizada por el usuario): `compareSets` devuelve `better | same | worse | neutral`, con RIR ajustado si ambas series tienen RIR, clásico si alguna lo tiene en `null`, y comparación directa de asistencia/reps cuando no hay peso corporal o la carga efectiva es `<= 0` (direcciones opuestas → `neutral`).
+- `e1rm` devuelve `{ value, lowPrecision } | null` (null con `load <= 0`, `reps <= 0`, RIR negativo o valores no finitos; `rir === null` se trata como 0 en modo `rir`). `relativeStrength` devuelve `number | null` con el mismo criterio.
+- `setVolume` devuelve `number | null` (nunca 0 ni negativo): null para calentamientos, no completadas, datos faltantes y peso corporal con lastre sin `bodyWeightKg` o con carga efectiva `<= 0`. Usa `weight * reps * 2` en `por_mancuerna` y `effectiveLoad * reps` en `peso_corporal_mas_lastre`. `sessionVolume` devuelve `{ total, omittedSets }` y omite del conteo a calentamientos/incompletas.
+- `findPRs(sets, mode = 'rir')`: `maxRepsAtWeight` agrupa por el `weight` **registrado** (no por carga efectiva). En asistencia/lastre negativo, un `weight` menos negativo es mayor (ej. `-15 > -20`). PRs de e1RM y tonelaje se omiten cuando la carga efectiva es `<= 0` o falta peso corporal en `peso_corporal_mas_lastre` (intencional por SPEC); los PRs de peso y reps máximas por peso sí se registran.
+- `nameKey` se sincroniza automáticamente en `save`/`update` del repositorio Dexie; nunca se consulta `.where('nameKey').equals(null)`.
+- `bodyWeightLogs.upsertByDate` preserva `id` y `createdAt` del registro existente para esa fecha.
+- `addCalendarMonths` clampea al último día válido (`2026-03-31 - 1 mes = 2026-02-28`). Toda aritmética de fechas usa UTC para evitar desplazamientos por zona horaria.
+- `getLastCompletedByExercise(exerciseId, excludeSessionId?)` deduplica `sessionIds` antes de `bulkGet` y ordena por fecha descendente.
+- `SettingsRepository.getAll()` devuelve un `Settings` completo con defaults (`activeRoutineId: null`, `lastStatsRange: '1M'`, `restTimer: null`, `seedDismissed: false`, etc.), ignorando claves desconocidas; `set(key, null)` limpia el timer y `remove(key)` borra la fila.
+- Los ports de `routines`, `routineDays` y `workoutSessions` **no exponen** `delete` crudo: declaran `deleteCascade`. `ExerciseRepository` tampoco expone `delete` crudo: solo `deleteOrArchive()`. En las implementaciones Dexie, los borrados crudos heredados se sobrescriben/delegan según corresponda.
+- `deleteSampleData`: en una transacción, promueve a `isSample = false` ejercicios referenciados por sesiones reales o por plantillas/RDE reales conservados (y los padres rutina/día cuando corresponde). Borra en cascada sesiones sample y sus hijos; si un `sessionExercise`/`setLog`/`routineDayExercise` sample queda bajo un padre real conservado, lo promueve a `isSample=false` (nunca promueve `workoutSessions` sample). Guarda `seedDismissed = true`.
+- `Settings` agrupa los valores de configuración; `SettingRow` (fila key-value) vive en `data/`, no en `domain/`.
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 166 tests, `vite build`).
+- `grep -i dexie` sobre `src/`: solo aparece dentro de `src/data/`.
+- `src/domain/*.ts` (no specs) importa únicamente módulos relativos de `domain/`; sin Vue, Dexie ni `Date.now()` directo.
+- `src/data/db.ts` no contiene índices sobre campos booleanos.
+- Tests de integración fake-indexeddb: CRUD, `nameKey` (archivar dos ejercicios, crear activo con nombre archivado, colisión ignorando mayúsculas), upsert por fecha, última sesión completada con dedupe/exclude, cascadas, `deleteOrArchive`, adopción selectiva de ejemplos y renumeración en transacción sin colisión de clave.
+
+### Deuda conocida
+
+- No se implementaron servicios ni stores de Fase 1: la UI sigue con estados vacíos reales.
+- La restricción "una sola sesión `in_progress`" se aplicará en `services/` (Fase 3) mediante `getInProgress()` dentro de una transacción; no hay índice único parcial.
+- PRs y estadísticas se derivan, nunca se guardan; su presentación en pantalla queda para Fase 5.
+- El checkbox de aceptación de `docs/PROGRESS.md` se actualiza al cierre de cada fase; no se agregaron dependencias nuevas.

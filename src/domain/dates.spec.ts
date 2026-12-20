@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { localDateISO } from './dates'
+import { addCalendarDays, addCalendarMonths, compareCalendarDates, diffCalendarDays, isCalendarDate, localDateISO } from './dates'
 
 describe('localDateISO', () => {
   it('usa componentes locales', () => {
@@ -16,5 +16,76 @@ describe('localDateISO', () => {
 
     expect(localDateISO(date)).toBe('2025-12-31')
     expect(toISOString).not.toHaveBeenCalled()
+  })
+})
+
+describe('isCalendarDate', () => {
+  it.each(['2026-01-01', '2024-02-29', '0001-12-31'])('acepta %s', (value) => {
+    expect(isCalendarDate(value)).toBe(true)
+  })
+
+  it.each(['2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '2026-1-01', '2026-01-1', '2026/01/01', ''])(
+    'rechaza %s',
+    (value) => {
+      expect(isCalendarDate(value)).toBe(false)
+    },
+  )
+})
+
+describe('diffCalendarDays', () => {
+  it('devuelve días con signo', () => {
+    expect(diffCalendarDays('2026-03-10', '2026-03-24')).toBe(14)
+    expect(diffCalendarDays('2026-03-24', '2026-03-10')).toBe(-14)
+    expect(diffCalendarDays('2026-03-10', '2026-03-10')).toBe(0)
+  })
+
+  it('cruza meses y años bisiestos', () => {
+    expect(diffCalendarDays('2024-02-28', '2024-03-01')).toBe(2)
+    expect(diffCalendarDays('2025-12-31', '2026-01-01')).toBe(1)
+  })
+
+  it('devuelve null para fechas inválidas', () => {
+    expect(diffCalendarDays('2026-02-30', '2026-03-01')).toBeNull()
+  })
+})
+
+describe('compareCalendarDates', () => {
+  it('ordena fechas YYYY-MM-DD', () => {
+    expect(compareCalendarDates('2026-01-09', '2026-01-10')).toBe(-1)
+    expect(compareCalendarDates('2026-01-10', '2026-01-10')).toBe(0)
+    expect(compareCalendarDates('2026-02-01', '2026-01-31')).toBe(1)
+  })
+})
+
+describe('addCalendarDays', () => {
+  it('suma y resta días calendario por UTC', () => {
+    expect(addCalendarDays('2026-03-10', 14)).toBe('2026-03-24')
+    expect(addCalendarDays('2026-03-10', -14)).toBe('2026-02-24')
+    expect(addCalendarDays('2026-01-01', -1)).toBe('2025-12-31')
+  })
+
+  it('devuelve null para entradas inválidas', () => {
+    expect(addCalendarDays('2026-02-30', 1)).toBeNull()
+    expect(addCalendarDays('2026-01-01', 1.5)).toBeNull()
+  })
+})
+
+describe('addCalendarMonths', () => {
+  it('suma y resta meses', () => {
+    expect(addCalendarMonths('2026-01-15', 2)).toBe('2026-03-15')
+    expect(addCalendarMonths('2026-03-15', -2)).toBe('2026-01-15')
+    expect(addCalendarMonths('2026-12-15', 2)).toBe('2027-02-15')
+  })
+
+  it('clampea al último día válido del mes destino', () => {
+    expect(addCalendarMonths('2026-03-31', -1)).toBe('2026-02-28')
+    expect(addCalendarMonths('2024-03-31', -1)).toBe('2024-02-29')
+    expect(addCalendarMonths('2026-01-31', 1)).toBe('2026-02-28')
+    expect(addCalendarMonths('2026-01-30', 1)).toBe('2026-02-28')
+  })
+
+  it('devuelve null para entradas inválidas', () => {
+    expect(addCalendarMonths('2026-02-30', 1)).toBeNull()
+    expect(addCalendarMonths('2026-01-01', 1.5)).toBeNull()
   })
 })

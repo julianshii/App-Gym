@@ -66,7 +66,7 @@ CRUD de ejercicios con:
 - Por cada ejercicio dentro de un día:
   - Series de calentamiento objetivo.
   - Series efectivas objetivo.
-  - Rango de repeticiones objetivo (ej. `8-10` o `8`, validado con `parseRange`).
+  - Rango de repeticiones objetivo (ej. `8-10` o `8`, validado con `parseRepRange`).
   - RIR objetivo (ej. `1-2` o `0`, validado con `parseRirTarget`).
   - Descanso personalizado (opcional; si falta, hereda el del ejercicio).
   - Nota rápida.
