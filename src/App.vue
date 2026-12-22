@@ -4,7 +4,7 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 const route = useRoute()
 
 function isActive(to: string): boolean {
-  if (to === '/') return route.path === '/' || route.path === '/sesion'
+  if (to === '/') return route.path === '/' || route.path.startsWith('/sesion')
   return route.path.startsWith(to)
 }
 

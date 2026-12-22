@@ -5,14 +5,21 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import ConfirmSheet from '@/components/ui/ConfirmSheet.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import SessionExerciseCard from '@/components/session/SessionExerciseCard.vue'
+import RestTimerBar from '@/components/session/RestTimerBar.vue'
 import TemplateSyncSheet from '@/components/session/TemplateSyncSheet.vue'
 import ExercisePickerSheet from '@/components/ExercisePickerSheet.vue'
+import { useRestTimer } from '@/composables/useRestTimer'
+import { useSessionClock } from '@/composables/useSessionClock'
+import { useWakeLock } from '@/composables/useWakeLock'
 import { getTemplateSyncTarget, type SessionAction, type TemplateChange, type TemplateSyncMode } from '@/services/sessions'
 import { useSessionStore } from '@/stores/sessionStore'
 import type { Exercise, SetLog, SetType } from '@/domain/types'
 
 const router = useRouter()
 const session = useSessionStore()
+const restTimer = useRestTimer()
+const wakeLock = useWakeLock()
+const clock = useSessionClock(() => session.draft?.session.startedAt ?? null)
 const confirmDiscard = ref(false)
 const confirmEmpty = ref(false)
 const confirmFinish = ref(false)
@@ -96,7 +103,10 @@ onMounted(async () => {
   if (disposed) return
   if (!session.draft) {
     await router.replace('/')
+    return
   }
+  const validIds = new Set(session.draft.exercises.map((exercise) => exercise.id))
+  await restTimer.restore((id) => validIds.has(id))
 })
 
 onUnmounted(() => {
@@ -195,13 +205,16 @@ async function moveExercise(sessionExerciseId: string, delta: -1 | 1, exerciseNa
 async function finish() {
   confirmFinish.value = false
   try {
+    await restTimer.stopPendingWrites()
     const result = await session.finish()
     if (!result) return
     if (result.kind === 'empty') {
       confirmEmpty.value = true
       return
     }
-    await router.replace('/')
+    await wakeLock.disable()
+    await restTimer.cancel()
+    await router.replace(`/sesion/resumen/${result.session.id}`)
   } catch {
     return
   }
@@ -209,7 +222,10 @@ async function finish() {
 
 async function discard() {
   try {
+    await restTimer.stopPendingWrites()
     await session.discard()
+    await wakeLock.disable()
+    await restTimer.cancel()
     confirmDiscard.value = false
     confirmEmpty.value = false
     await router.replace('/')
@@ -219,7 +235,16 @@ async function discard() {
 }
 
 function patchSet(sessionExerciseId: string, setId: string, patch: Partial<SetLog>) {
+  const exercise = session.draft?.exercises.find((item) => item.id === sessionExerciseId)
+  const previousCompleted = exercise?.sets.find((item) => item.id === setId)?.completed ?? false
   session.patchSet(sessionExerciseId, setId, patch)
+  if (patch.completed === true && !previousCompleted && exercise) {
+    restTimer.start(exercise.restSecSnapshot, exercise.id).catch(() => undefined)
+  }
+}
+
+function toggleWakeLock() {
+  wakeLock.toggle().catch(() => undefined)
 }
 
 function changeType(setId: string, setType: SetType) {
@@ -248,6 +273,46 @@ function removeSet(setId: string) {
       <span>No se pudo guardar.</span>
       <button type="button" class="min-h-12 rounded-xl border border-danger/40 px-3 font-semibold" @click="retrySave">Reintentar</button>
     </p>
+
+    <section v-if="session.draft" class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-4 py-3">
+      <div class="min-w-0">
+        <p class="text-xs text-text-muted">Tiempo de sesión</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-mono text-lg font-bold tabular-nums text-text">{{ clock.formattedElapsed.value }}</span>
+          <span
+            v-if="clock.overSixtyMinutes.value"
+            class="rounded-md border border-warning/50 bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
+          >
+            Más de 60 min
+          </span>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="min-h-12 min-w-12 rounded-xl border px-3 text-xs font-semibold"
+        :class="wakeLock.enabled.value && wakeLock.active.value ? 'border-accent bg-accent/15 text-accent' : 'border-border bg-surface-raised text-text-muted'"
+        :aria-pressed="wakeLock.enabled.value"
+        :disabled="!wakeLock.supported.value && !wakeLock.enabled.value"
+        @click="toggleWakeLock"
+      >
+        {{ wakeLock.supported.value ? (wakeLock.enabled.value ? 'Pantalla activa' : 'Mantener pantalla') : 'Wake Lock no disp.' }}
+      </button>
+      <p v-if="wakeLock.error.value" class="w-full text-xs text-warning">{{ wakeLock.error.value }}</p>
+    </section>
+
+    <RestTimerBar
+      :status="restTimer.status.value"
+      :formatted-remaining="restTimer.formattedRemaining.value"
+      :duration-sec="restTimer.timer.value?.durationSec ?? restTimer.lastDurationSec.value"
+      :expired-in-background="restTimer.expiredInBackground.value"
+      :show-background-alert-notice="restTimer.showBackgroundAlertNotice.value"
+      :error="restTimer.error.value"
+      @adjust="(delta) => restTimer.adjust(delta).catch(() => undefined)"
+      @set-duration="(sec) => restTimer.setDuration(sec).catch(() => undefined)"
+      @restart="restTimer.restart().catch(() => undefined)"
+      @cancel="restTimer.cancel().catch(() => undefined)"
+      @dismiss="restTimer.dismissFinished()"
+    />
 
     <section v-if="session.draft" class="rounded-2xl border border-border bg-surface p-4">
       <label class="flex flex-col gap-2 text-sm text-text-muted">

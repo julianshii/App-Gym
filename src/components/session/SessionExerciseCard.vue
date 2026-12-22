@@ -147,14 +147,13 @@ const groupedSets = computed(() =>
         </button>
       </div>
 
-      <p v-if="exercise.note" class="whitespace-pre-wrap text-sm text-text-muted">{{ exercise.note }}</p>
       <input
         :value="exercise.note"
         type="text"
         class="min-h-12 w-full rounded-xl border border-border bg-surface-raised px-3 text-sm text-text"
         placeholder="Nota del ejercicio"
         aria-label="Nota del ejercicio"
-        @change="emit('note', ($event.target as HTMLInputElement).value)"
+        @input="emit('note', ($event.target as HTMLInputElement).value)"
       />
 
       <div v-for="group in groupedSets" :key="group.type" class="flex flex-col gap-2">

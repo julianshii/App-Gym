@@ -233,3 +233,62 @@ settings:              'key',
 
 - Falta Fase 3C: `services/platform/`, temporizador de descanso por timestamps (`settings.restTimer`), Wake Lock, alertas y pantalla de resumen.
 - QA táctil real en Galaxy S24 (360×780 / 412×915) pendiente para validar en dispositivo que el wrap de `SetRow` y `SessionExerciseCard` resulte cómodo con una mano.
+
+## Fase 3C — Temporizador, Wake Lock, cronómetro y resumen (completada)
+
+### Qué se hizo
+
+- `src/services/platform/` (`types.ts`, `web.ts`, `index.ts`):
+  - `PlatformAdapter` con `capabilities: { vibration, wakeLock, backgroundAlerts, share }`, `vibrate`, `keepAwake`, `scheduleRestNotification`, `cancelRestNotification` y `saveOrShareFile`.
+  - `WebPlatform` aísla todas las APIs de navegador (`navigator.vibrate`, `navigator.wakeLock`, `navigator.share`/`canShare`, `Notification`) con `backgroundAlerts: false` en web, fallback a descarga `<a download>` cuando `share` no está disponible, manejo de `AbortError` y degradación limpia sin crashear.
+- `src/composables/useRestTimer.ts`:
+  - Persistido en `settings.restTimer` (`{ startedAt, endsAt, durationSec, sessionExerciseId }`), sin acoplarse a `sessionWriter`, `mutating` ni `saveState`.
+  - Siempre deriva `remainingMs = Math.max(0, Date.parse(endsAt) - now())`; el `setInterval` (~250 ms) solo repinta mientras el documento está visible y se limpia en `hidden` / `onUnmounted`.
+  - Acciones: `start`, `adjust` (`+15 s` / `−15 s`), `setDuration`, `restart`, `cancel`, `restore` y `dismissFinished`.
+  - Si vence en primer plano vibra vía `PlatformAdapter` y muestra `"Descanso terminado"`; si vence en segundo plano o tras recarga (`restore` / `visibilitychange`), limpia `settings.restTimer`, cancela notificación y avisa sin vibrar de golpe ni entrar en loop.
+- `src/composables/useWakeLock.ts`:
+  - Usa exclusivamente `PlatformAdapter.keepAwake()`, re-adquiere al volver a `visible` si `enabled`, libera al desactivar o desmontar, maneja rechazos mostrando error visible y protege contra race conditions (libera sentinels tardíos si se desactivó durante el `await`).
+- `src/composables/useSessionClock.ts`:
+  - Cronómetro total desde `startedAt` (`mm:ss` / `hh:mm:ss`), indicador sutil `"Más de 60 min"` al superar 60 minutos, recalcula en `visibilitychange` y pausa el tick en `hidden`.
+- `src/services/sessionSummary.ts`:
+  - `buildSessionSummary` reusa `sessionVolume`, `setVolume`, `detectNewPRs` (`findPRs`) y `nearestBodyWeight` de `src/domain/`, sin duplicar fórmulas.
+  - Calcula duración, series completadas, tonelaje total (con aclaración `"cuenta 2 mancuernas"` cuando aplica y conteo de series omitidas), nuevos PRs contra sesiones completadas previas (respetando omisión intencional de e1RM/tonelaje en asistidos sin peso corporal o carga efectiva `<= 0`).
+  - `upsertTodayBodyWeight` valida rango `20–500 kg` y hace `upsertByDate`.
+  - `formatSummaryShareText` arma el texto plano es-AR para compartir vía `PlatformAdapter.saveOrShareFile`.
+- UI:
+  - `RestTimerBar.vue`: barra compacta con acciones `+15 s` / `−15 s` / `Editar` / `Reiniciar` / `Cancelar`, aviso honesto de `backgroundAlerts === false` en web y estado `"Descanso terminado"`.
+  - `SessionView.vue`: cronómetro general + aviso `> 60 min`, toggle Wake Lock, `RestTimerBar`, arranque automático del descanso al completar una serie, `restTimer.restore()` al montar, limpieza de Wake Lock/timer al finalizar o descartar y redirección a `/sesion/resumen/:id`.
+  - `SessionExerciseCard.vue`: notas de ejercicio guardadas en `@input` (autoguardado inmediato al escribir, igual que notas de sesión).
+  - `SessionSummaryView.vue` (ruta `/sesion/resumen/:id`, pestaña Entrenar activa en `/sesion*`): resumen post-sesión, lista vertical de nuevos PRs, campo opcional `"Peso corporal de hoy"` y botón opcional `"Compartir resumen"` (cuando `platform.capabilities.share` es `true`).
+- Tests nuevos: `tests/services/platform.spec.ts`, `tests/composables/useRestTimer.spec.ts`, `tests/composables/useWakeLock.spec.ts`, `tests/composables/useSessionClock.spec.ts` y `tests/services/sessionSummary.spec.ts`.
+
+### Decisiones
+
+- `UseRestTimerOptions.repos` se estrechó a `Pick<Repositories, 'settings'>` para inyectar un mock tipado en tests con fake timers sin bloquear `fake-indexeddb` ni usar `as unknown as`.
+- Al finalizar o descartar sesión se reutiliza la limpieza de `settings.restTimer = null` de Fase 3A y, además, la vista llama `wakeLock.disable()` y `restTimer.cancel()` **solo tras** éxito de `finish()`/`discard()` para cancelar notificaciones locales y no perder el timer ante un fallo.
+- `backgroundAlerts` se expone siempre como `false` en `WebPlatform` (las notificaciones locales via `setTimeout` solo funcionan mientras la pestaña vive).
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 25 archivos / 267 tests, `vite build` en 829 ms).
+- Greps de reglas duras: sin Dexie/`db` fuera de `src/data/`; sin `navigator.*` fuera de `src/services/platform/`; sin `crypto.randomUUID()` fuera de `domain/ids.ts`; sin `toISOString().slice`; sin `as unknown as`.
+
+### Ajustes de revisión senior (post-3C)
+
+- `sessionSummary.ts`:
+  - `buildSessionSummary` devuelve `null` si `session.status !== 'completed'`.
+  - Excluye sesiones posteriores (`prev.date < session.date`, o misma fecha con `endedAt ?? startedAt` anterior).
+  - Agrupa y compara PRs por `(exerciseId, loadTypeSnapshot)` sin romper `src/domain/prs.ts`, evitando falsos PRs u ocultamiento al cambiar el tipo de carga.
+- `useRestTimer.ts` + `SessionView.vue`:
+  - `opId` monotónico + cola `persistChain` serializada; `stopPendingWrites()` corta y espera escrituras en vuelo antes de `session.finish()` / `session.discard()`, y `cancel()`/`dispose()` invalidan ops pendientes antes de `persistTimer` y `scheduleRestNotification`.
+  - `restore(isValidExerciseId?)` limpia en silencio timers huérfanos cuyo `sessionExerciseId` no pertenece a la sesión activa.
+- `RestTimerBar.vue`: `sticky top-2 z-30` compacto y editor de duración en `BottomSheet` (soporte botón atrás en Android).
+- `SessionSummaryView.vue`: etiqueta `Peso corporal (${formatCalendarDate(summary.session.date)})` para sesiones que cruzan medianoche.
+- `services/platform/web.ts` + `useWakeLock.ts`: detección duck-typed de `AbortError`, fallback a `navigator.share({ title, text })` cuando `canShare({ files })` es `false` para texto plano, y callback opcional `onRelease` sobre el `WakeLockSentinel` (con `removeEventListener` al liberar).
+- `SessionExerciseCard.vue`: eliminado el `<p>` duplicado encima del `<input>` de nota.
+- Tests ampliados en `useRestTimer.spec.ts` (+3), `sessionSummary.spec.ts` (+3), `platform.spec.ts` (+1) y `useWakeLock.spec.ts` (+1).
+
+### Deuda conocida
+
+- Alertas de descanso garantizadas con pantalla bloqueada quedan para Fase 10 (Capacitor + notificaciones nativas).
+- QA real en Samsung Galaxy S24 pendiente para verificar Wake Lock, vibración, recarga con descanso en curso y ergonomía a una mano.
