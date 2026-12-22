@@ -8,11 +8,13 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import SegmentedControl from '@/components/ui/SegmentedControl.vue'
 import ExercisesView from '@/views/ExercisesView.vue'
 import { useRoutinesStore } from '@/stores/routinesStore'
+import { useSettingsStore } from '@/stores/settingsStore'
 import type { RoutineSummary } from '@/services/routines'
 
 const router = useRouter()
 const route = useRoute()
 const store = useRoutinesStore()
+const settings = useSettingsStore()
 const tab = ref<'routines' | 'exercises'>('routines')
 const deleteOpen = ref(false)
 const pendingDelete = ref<RoutineSummary | null>(null)
@@ -26,6 +28,7 @@ const tabOptions: { value: string; label: string }[] = [
 
 onMounted(() => {
   void store.load()
+  void settings.load()
 })
 
 watch(
@@ -77,6 +80,11 @@ async function duplicate(id: string) {
   }
 }
 
+async function activate(id: string) {
+  await settings.selectRoutine(id)
+  feedback.value = 'Rutina activa actualizada.'
+}
+
 function countLabel(summary: RoutineSummary): string {
   const days = summary.dayCount === 1 ? '1 día' : `${summary.dayCount} días`
   const exercises = summary.exerciseCount === 1 ? '1 ejercicio' : `${summary.exerciseCount} ejercicios`
@@ -118,13 +126,29 @@ function countLabel(summary: RoutineSummary): string {
 
       <ul v-else class="flex flex-col gap-3">
         <li v-for="summary in store.summaries" :key="summary.routine.id" class="rounded-2xl border border-border bg-surface p-4">
-          <div class="min-w-0">
-            <p class="truncate text-base font-semibold text-text">{{ summary.routine.name }}</p>
-            <p class="mt-1 text-sm text-text-muted">{{ countLabel(summary) }}</p>
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <p class="truncate text-base font-semibold text-text">{{ summary.routine.name }}</p>
+              <p class="mt-1 text-sm text-text-muted">{{ countLabel(summary) }}</p>
+            </div>
+            <span
+              v-if="settings.activeRoutine?.id === summary.routine.id"
+              class="rounded-full border border-accent/50 bg-accent/15 px-2 py-1 text-xs font-semibold text-accent"
+            >
+              Activa
+            </span>
           </div>
           <div class="mt-4 grid grid-cols-2 gap-2">
             <BaseButton variant="secondary" block @click="openRoutine(summary.routine.id)">Editar</BaseButton>
             <BaseButton variant="secondary" block @click="duplicate(summary.routine.id)">Duplicar</BaseButton>
+            <BaseButton
+              variant="secondary"
+              block
+              :disabled="settings.activeRoutine?.id === summary.routine.id"
+              @click="activate(summary.routine.id)"
+            >
+              {{ settings.activeRoutine?.id === summary.routine.id ? 'Activa' : 'Activar' }}
+            </BaseButton>
             <BaseButton variant="danger" block :disabled="deleting" @click="askDelete(summary)">Borrar</BaseButton>
           </div>
         </li>

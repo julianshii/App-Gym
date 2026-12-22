@@ -255,11 +255,9 @@ export async function listRoutineSummaries(repos: Repositories = defaultReposito
 export async function getRoutineDraft(id: string, repos: Repositories = defaultRepositories): Promise<RoutineDraft | null> {
   const routine = await repos.routines.get(id)
   if (!routine) return null
-  const [days, items, exercises] = await Promise.all([
-    repos.routineDays.listByRoutine(id),
-    repos.routineDayExercises.list(),
-    repos.exercises.list(),
-  ])
+  const days = await repos.routineDays.listByRoutine(id)
+  const items = await repos.routineDayExercises.list()
+  const exercises = await repos.exercises.list()
   const exerciseName = new Map(exercises.filter((e) => !e.archived).map((e) => [e.id, e.name]))
   const dayIds = new Set(days.map((d) => d.id))
   const itemsByDay = new Map<string, RoutineDayExerciseDraft[]>()

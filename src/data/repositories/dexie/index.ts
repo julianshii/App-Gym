@@ -47,7 +47,7 @@ export class DexieRepositories implements Repositories {
     return this.database.transaction(
       'rw',
       tables.map((name) => this.tableByName(name)),
-      () => work(),
+      async () => work(),
     )
   }
 

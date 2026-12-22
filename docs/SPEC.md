@@ -116,7 +116,7 @@ CRUD de ejercicios con:
   - Cronómetro total de sesión calculado desde `startedAt`, con aviso sutil al superar los `60 min`.
 - **Notas:** breves por sesión y por ejercicio, autoguardadas.
 - **Finalizar y descartar:**
-  - Al finalizar (con confirmación): marcar `status = 'completed'` y `endedAt`; descartar series `completed = false` vacías; conservar series `completed = false` que tengan datos cargados.
+  - Al finalizar (con confirmación): marcar `status = 'completed'` y `endedAt`; conservar solo series útiles (`completed === true && reps > 0`) y descartar el resto, incluidas las `completed = false` con datos cargados. El `ConfirmSheet` de finalización avisa con el conteo de series con datos sin marcar como hechas para que el usuario pueda cancelar y marcarlas.
   - Mostrar resumen: duración, tonelaje total (aclarando `"2 mancuernas"` cuando aplica), series completadas, nuevos PRs detectados contra el histórico previo (derivados, no guardados), campo opcional para registrar/actualizar el peso corporal del día y botón opcional para compartir vía `PlatformAdapter.saveOrShareFile()`.
   - Descartar sesión: doble confirmación y borrado completo de la sesión y sus hijos.
 

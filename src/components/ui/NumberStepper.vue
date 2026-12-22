@@ -9,12 +9,14 @@ const props = withDefaults(
     step?: number
     min?: number
     max?: number
+    inputmode?: 'decimal' | 'numeric' | 'text'
   }>(),
   {
     label: '',
     step: 1,
     min: Number.NEGATIVE_INFINITY,
     max: Number.POSITIVE_INFINITY,
+    inputmode: 'decimal',
   },
 )
 
@@ -94,7 +96,7 @@ function stepBy(direction: 1 | -1): void {
         :id="inputId"
         :value="draft"
         type="text"
-        inputmode="decimal"
+        :inputmode="inputmode"
         enterkeyhint="done"
         autocomplete="off"
         class="min-h-12 w-full min-w-0 rounded-xl border border-border bg-surface px-3 text-center text-base text-text"

@@ -91,6 +91,16 @@ export function workoutSession(overrides: Partial<WorkoutSession> = {}): Workout
   }
 }
 
+export function inProgressSession(overrides: Partial<WorkoutSession> = {}): WorkoutSession {
+  return workoutSession({
+    id: 'session-active',
+    status: 'in_progress',
+    endedAt: null,
+    startedAt: '2026-01-10T10:00:00.000Z',
+    ...overrides,
+  })
+}
+
 export function sessionExercise(overrides: Partial<SessionExercise> = {}): SessionExercise {
   return {
     id: 'se-1',
@@ -123,6 +133,17 @@ export function setLog(overrides: Partial<SetLog> = {}): SetLog {
     isSample: false,
     ...overrides,
   }
+}
+
+export function emptySetLog(overrides: Partial<SetLog> = {}): SetLog {
+  return setLog({
+    weight: null,
+    reps: null,
+    rir: null,
+    completed: false,
+    completedAt: null,
+    ...overrides,
+  })
 }
 
 export function bodyWeightLog(overrides: Partial<BodyWeightLog> = {}): BodyWeightLog {

@@ -150,3 +150,44 @@ settings:              'key',
 - La sesión en vivo, temporizador, estadísticas, peso, historial y backup siguen en estados vacíos o sin implementar (fases posteriores).
 - QA táctil real en Galaxy S24 pendiente; la verificación responsive de esta fase es por estructura/clases y build.
 - Algunos formularios usan inputs nativos en lugar de componentes reutilizables nuevos de Fase 0 (por ejemplo `select`/`checkbox`), con targets ≥48px; se puede refactorizar en QA sin cambiar comportamiento.
+
+## Fase 3A — Sesión de entrenamiento (completada)
+
+### Qué se hizo
+
+- Se agregaron `services/settings.ts`, `services/sessions.ts` y `services/sessionWriter.ts`.
+- `startSession()` crea sesión `in_progress` con `localDateISO(new Date())`, snapshots del día/ejercicio (`nameSnapshot`, `loadTypeSnapshot`, `incrementSnapshot`, `restSecSnapshot`, nota) y series vacías precreadas por plantilla (`warmup`/`working`); si hay una sesión activa falla con `ActiveSessionExistsError` dentro de transacción.
+- `saveSessionDraft()` reemplaza ejercicios/series de la sesión en una transacción (`workoutSessions`, `sessionExercises`, `setLogs`), preserva IDs/`createdAt`, renumera órdenes y conserva `restTimer`; borra los sets por `sessionExerciseId` deduplicados antes de reinsertar, de modo que quitar una serie del draft realmente la elimina de DB.
+- Mutaciones estructurales de sesión: agregar/quitar/cambiar tipo de serie, agregar/reemplazar/quitar/reordenar ejercicio. El store serializa escrituras con `sessionWriter` (`AUTOSAVE_DEBOUNCE_MS = 250`, cola `chain`, pending draft, generación y `cancel(sessionId?)`) y hace `flush()` del draft actual ANTES de ejecutar `work()`, bloquea patches durante la mutación y recién habilita `schedule()` al recargar desde DB. `onError` del writer lleva al store a `saveState = 'error'` con `saveError` y banner visible “No se pudo guardar / Reintentar”, sin rejects silenciosos ni envenenamiento de `chain` tras `finish()`/`discard()` (`NoActiveSessionError` descarta `pending`).
+- `finishSession()` solo completa si hay al menos una serie útil (`completed === true && reps > 0`): borra series inválidas/no completadas, borra ejercicios sin series útiles, renumera `order`/`setNumber`, marca `completed` + `endedAt` y limpia `settings.restTimer` en transacción. Si no hay series útiles devuelve `{ kind: 'empty' }` y la UI ofrece “Seguir entrenando” o “Descartar sesión”.
+- `discardSession()` cancela debounce pendiente, borra la sesión en cascada y limpia `settings.restTimer`.
+- Sync opcional con plantilla: solo si la sesión viene de un día existente; una sola hoja `TemplateSyncSheet` con “Solo esta sesión” (default), “También en la rutina” o “Cancelar”. “Cancelar” no aplica cambios. `applySessionAction()` ejecuta la mutación de sesión + sync opcional en UNA transacción (si falla el sync, la sesión tampoco cambia). `applyTemplateSync()` valida `assertInProgress` y que el ejercicio de `add`/`replace` exista y no esté archivado; `add` inserta al final de la plantilla (`max(order) + 1`), `replace`/`remove` afectan una sola fila objetivo (por orden/ocurrencia) y `reorder` conserva objetivos/notas.
+- UI: `TrainView` muestra “Retomar sesión” si hay una en curso; si no, rutina activa con días para iniciar, selector para cambiar/guardar rutina activa y acción de sesión libre. `SessionView` permite editar peso/reps/RIR/notas, completar series, agregar/quitar/reordenar/reemplazar ejercicios y agregar/eliminar series por tipo.
+- `SetRow` usa layout apilado apto para 360px: targets `min-h-12`, `inputmode="decimal"` para peso (con chips `Asistido (−)` / `Lastre (+)` en `peso_corporal_mas_lastre`, manteniendo pegado de negativos como `"-12,5"`), `inputmode="numeric"` para reps, RIR rápido `0–5` + “—”, chip de tipo y checkbox grande “Hecha”. `SessionExerciseCard` usa `grid-cols-2` con `min-w-0`/wrap para evitar clipping horizontal a 360px.
+- `NumberStepper` acepta `inputmode` configurable y permite negativos (`min = -Infinity`) para `peso_corporal_mas_lastre`; `parseDecimal` ya acepta coma decimal.
+- `SessionView` registra `visibilitychange` (solo cuando hidden) y `pagehide` de forma síncrona en `onMounted` con flag `disposed`, y `onBeforeRouteLeave` para flush; listeners se limpian en `onUnmounted`. El `ConfirmSheet` de finalización avisa cuántas series con datos sin marcar como hechas se descartarán.
+- Se eliminó `describeAction()` y `loadTypeLabel()` duplicado; las etiquetas de carga vienen de `LOAD_TYPE_LABELS` (`domain/labels.ts`). Llamadas fire-and-forget en `TrainView`/`SessionView` usan `.catch(() => undefined)` para evitar unhandled rejections.
+- `App.vue` mantiene activa la pestaña Entrenar en `/` y `/sesion`; `RoutinesView` permite activar rutina y muestra badge “Activa”.
+
+### Decisiones
+
+- El autosave guarda el draft completo (reemplazo transaccional) para mantener una sola fuente de verdad simple; las mutaciones estructurales se serializan con `runExclusive()` y recargan el detalle desde DB.
+- `finishSession` conserva únicamente series `isUsefulSet` (`completed === true && reps > 0`): las `completed = false` con datos cargados se descartan y el diálogo de finalización lo advierte con el conteo (alineado con `docs/SPEC.md`).
+- `flushActiveSession()` se exporta desde `stores/sessionStore.ts` como no-op seguro para uso futuro (Fase 8) antes de recargar por actualización del SW.
+- La rutina activa se infiere al cargar Ajustes/Entrenar: si falta o apunta a rutina inexistente se limpia; si no hay activa y existen rutinas, se selecciona la primera y se persiste.
+- Para sesiones libres o ejercicios agregados manualmente se crea 1 serie `working` vacía; para ejercicios provenientes de plantilla se usan `warmupSets`/`workingSets` del día.
+- El sync a plantilla usa defaults de rutina solo al crear/reemplazar filas (`warmupSets 0`, `workingSets 3`, `8-10`, `RIR 1-2`, descanso heredado/`null`, nota vacía); no pisa objetivos de filas existentes.
+- No se implementó temporizador de descanso UI ni referencia “última vez” en esta fase (queda para Fase 3B).
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 222 tests, `vite build`).
+- Greps: sin imports de Dexie/`db` fuera de `src/data/`; sin `crypto.randomUUID()` directo fuera de `domain/ids.ts`; sin `toISOString().slice(...)` para fechas de calendario.
+- Tests cubren: inicio desde rutina con snapshots/series, bloqueo de segunda sesión activa, carrera de inicio, preservación de IDs/autosave/rest timer, borrado real de sets quitados del draft, renumeración por tipo, finish útil con limpieza/renumeración de `order` y `setNumber` + `restTimer` limpio, finish vacío sin completar, discard, writer (pending tras fallo + `retrySave()` con `chain` viva, `NoActiveSessionError` sin envenenar, debounce tardío tras mutate/finish/discard), `applyTemplateSync` (add al final, replace de una sola fila, reorder conservando objetivos, remove, rechazo si no `in_progress` o ejercicio archivado), `applySessionAction` atómico, stores (dirty flush, bloqueo de patches durante mutación, error visible de autoguardado + reintento, `flushActiveSession()`, atomicidad, `completedAt` ISO/null, finish abortado ante error, selección de rutina activa), `SetRow` (RIR 0 por selector, `"-12,5"` → `-12.5`, chips de signo, `inputmode`, toggle “Hecha”, targets ≥48px) y `TrainView`.
+
+### Deuda conocida
+
+- Falta Fase 3B: referencia “última vez”, temporizador de descanso completo, badges/PR en sesión y UX de sesión más rica.
+- `saveSessionDraft()` hace reemplazo completo de sets/ejercicios (simple y seguro, pero más escrituras que un patch fino).
+- La vista de sesión no muestra historial de sesiones previas ni edición de sesiones completadas.
+- QA táctil real en Galaxy S24 pendiente (360×780 / 412×915) para validar confort de carga con una mano.

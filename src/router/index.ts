@@ -8,6 +8,7 @@ import SettingsView from '@/views/SettingsView.vue'
 
 const routes: RouteRecordRaw[] = [
   { path: '/', name: 'train', component: TrainView },
+  { path: '/sesion', name: 'session', component: () => import('@/views/SessionView.vue') },
   { path: '/rutinas', name: 'routines', component: RoutinesView },
   { path: '/rutinas/nueva', name: 'routine-new', component: () => import('@/views/RoutineFormView.vue') },
   { path: '/rutinas/nueva/dias/:dayId', name: 'routine-day-new', component: () => import('@/views/RoutineDayEditorView.vue') },

@@ -3,6 +3,11 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 const route = useRoute()
 
+function isActive(to: string): boolean {
+  if (to === '/') return route.path === '/' || route.path === '/sesion'
+  return route.path.startsWith(to)
+}
+
 const items = [
   {
     to: '/',
@@ -48,9 +53,9 @@ const items = [
           :key="item.to"
           :to="item.to"
           class="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-1 text-[10px] font-medium"
-          :class="(item.to === '/' ? route.path === item.to : route.path.startsWith(item.to)) ? 'text-accent' : 'text-text-muted'"
+          :class="isActive(item.to) ? 'text-accent' : 'text-text-muted'"
           :aria-label="item.label"
-          :aria-current="(item.to === '/' ? route.path === item.to : route.path.startsWith(item.to)) ? 'page' : undefined"
+          :aria-current="isActive(item.to) ? 'page' : undefined"
         >
           <svg
             viewBox="0 0 24 24"
