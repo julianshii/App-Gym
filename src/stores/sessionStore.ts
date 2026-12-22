@@ -1,5 +1,15 @@
+import { toRaw } from 'vue'
 import { defineStore, getActivePinia } from 'pinia'
-import type { SetLog } from '@/domain/types'
+import { formatCalendarDate, formatRelativeCalendarDate } from '@/domain/dates'
+import type { ComparisonResult, SetLog } from '@/domain/types'
+import {
+  compareWithReference,
+  formatSetReferenceText,
+  getLastTimeReference,
+  matchSetReference,
+  resolveSessionBodyWeightKg,
+  type LastTimeReference,
+} from '@/services/sessionReference'
 import type { TemplateChange } from '@/services/sessions'
 import {
   ActiveSessionExistsError,
@@ -17,6 +27,33 @@ import { sessionWriter } from '@/services/sessionWriter'
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 
+export interface SetView {
+  reference: SetLog | null
+  referenceText: string
+  comparison: ComparisonResult
+  relativeDate: string
+  exactDate: string
+  loadTypeChanged: boolean
+  canAutocomplete: boolean
+}
+
+interface ReferenceTracker {
+  generation: number
+  inflight: Map<string, Promise<void>>
+}
+
+const referenceTrackers = new WeakMap<object, ReferenceTracker>()
+
+function getTracker(store: object): ReferenceTracker {
+  const raw = toRaw(store)
+  let tracker = referenceTrackers.get(raw)
+  if (!tracker) {
+    tracker = { generation: 0, inflight: new Map() }
+    referenceTrackers.set(raw, tracker)
+  }
+  return tracker
+}
+
 interface SessionState {
   draft: SessionDraft | null
   loading: boolean
@@ -26,6 +63,9 @@ interface SessionState {
   saveError: string | null
   error: string | null
   lastSavedAt: string | null
+  references: Record<string, LastTimeReference | null>
+  loadingReferences: Record<string, boolean>
+  bodyWeightKg: number | null
 }
 
 function nowIso(): string {
@@ -42,8 +82,92 @@ export const useSessionStore = defineStore('session', {
     saveError: null,
     error: null,
     lastSavedAt: null,
+    references: {},
+    loadingReferences: {},
+    bodyWeightKg: null,
   }),
+  getters: {
+    setViews: (state): Record<string, SetView> => {
+      const views: Record<string, SetView> = {}
+      const draft = state.draft
+      if (!draft) return views
+      const currentDate = draft.session.date
+
+      for (const exercise of draft.exercises) {
+        const ref = state.references[exercise.exerciseId] ?? null
+        const loadTypeChanged = ref !== null && ref.loadTypeSnapshot !== exercise.loadTypeSnapshot
+        const relativeDate = ref ? formatRelativeCalendarDate(ref.date, currentDate) : ''
+        const exactDate = ref ? formatCalendarDate(ref.date) : ''
+
+        for (const set of exercise.sets) {
+          const previous = ref ? matchSetReference(ref.sets, set.setType, set.setNumber) : null
+          const referenceText =
+            ref && previous ? formatSetReferenceText(previous, ref.loadTypeSnapshot, loadTypeChanged) : '—'
+          const comparison: ComparisonResult =
+            ref && !loadTypeChanged
+              ? compareWithReference(set, ref, exercise.loadTypeSnapshot, state.bodyWeightKg)
+              : 'neutral'
+          const alreadyMatches =
+            previous !== null &&
+            set.weight === previous.weight &&
+            set.reps === previous.reps &&
+            set.rir === previous.rir
+          const canAutocomplete = previous !== null && !loadTypeChanged && !set.completed && !alreadyMatches
+
+          views[set.id] = {
+            reference: previous,
+            referenceText,
+            comparison,
+            relativeDate,
+            exactDate,
+            loadTypeChanged,
+            canAutocomplete,
+          }
+        }
+      }
+
+      return views
+    },
+  },
   actions: {
+    resetReferences() {
+      const tracker = getTracker(this)
+      tracker.generation += 1
+      tracker.inflight.clear()
+      this.references = {}
+      this.loadingReferences = {}
+      this.bodyWeightKg = null
+    },
+    async loadReference(exerciseId: string): Promise<void> {
+      const sessionId = this.draft?.session.id
+      if (!sessionId) return
+      const tracker = getTracker(this)
+      const existing = tracker.inflight.get(exerciseId)
+      if (existing) return existing
+
+      const generation = tracker.generation
+      this.loadingReferences = { ...this.loadingReferences, [exerciseId]: true }
+      const promise = (async () => {
+        try {
+          const reference = await getLastTimeReference(exerciseId, sessionId)
+          if (tracker.generation !== generation || this.draft?.session.id !== sessionId) return
+          this.references = { ...this.references, [exerciseId]: reference }
+        } catch (error) {
+          if (tracker.generation !== generation || this.draft?.session.id !== sessionId) return
+          this.references = { ...this.references, [exerciseId]: null }
+          this.error = error instanceof Error ? error.message : 'No se pudo cargar la referencia.'
+        } finally {
+          if (tracker.generation === generation && this.draft?.session.id === sessionId) {
+            tracker.inflight.delete(exerciseId)
+            const nextLoading = { ...this.loadingReferences }
+            delete nextLoading[exerciseId]
+            this.loadingReferences = nextLoading
+          }
+        }
+      })()
+      tracker.inflight.set(exerciseId, promise)
+      return promise
+    },
     ensureHooks() {
       sessionWriter.setHooks({
         onError: (error) => {
@@ -56,34 +180,57 @@ export const useSessionStore = defineStore('session', {
     },
     async loadActive() {
       this.ensureHooks()
+      this.resetReferences()
+      const tracker = getTracker(this)
+      const generation = tracker.generation
       this.loading = true
       this.error = null
       this.saveError = null
       try {
-        this.draft = await getActiveSession()
-        this.saveState = this.draft ? 'saved' : 'idle'
+        const active = await getActiveSession()
+        if (tracker.generation !== generation) return
+        this.draft = active
+        this.saveState = active ? 'saved' : 'idle'
+        if (active) {
+          const bw = await resolveSessionBodyWeightKg(active.session.date)
+          if (tracker.generation !== generation || this.draft?.session.id !== active.session.id) return
+          this.bodyWeightKg = bw
+        }
       } catch (error) {
-        this.error = error instanceof Error ? error.message : 'No se pudo cargar la sesión.'
+        if (tracker.generation === generation) {
+          this.error = error instanceof Error ? error.message : 'No se pudo cargar la sesión.'
+        }
       } finally {
-        this.loading = false
+        if (tracker.generation === generation) this.loading = false
       }
     },
     async start(input: StartSessionInput) {
       this.ensureHooks()
       sessionWriter.cancel()
+      this.resetReferences()
+      const tracker = getTracker(this)
+      const generation = tracker.generation
       this.error = null
       this.saveError = null
       this.saving = true
       try {
-        this.draft = await sessionWriter.runExclusive(() => startSession(input))
+        const started = await sessionWriter.runExclusive(() => startSession(input))
+        if (tracker.generation !== generation) return started
+        this.draft = started
         this.saveState = 'saved'
         this.lastSavedAt = nowIso()
+        const bw = await resolveSessionBodyWeightKg(started.session.date)
+        if (tracker.generation === generation && this.draft?.session.id === started.session.id) {
+          this.bodyWeightKg = bw
+        }
         return this.draft
       } catch (error) {
-        this.error = error instanceof Error ? error.message : 'No se pudo iniciar la sesión.'
+        if (tracker.generation === generation) {
+          this.error = error instanceof Error ? error.message : 'No se pudo iniciar la sesión.'
+        }
         throw error
       } finally {
-        this.saving = false
+        if (tracker.generation === generation) this.saving = false
       }
     },
     scheduleSave() {
@@ -138,6 +285,44 @@ export const useSessionStore = defineStore('session', {
       if (patch.completed === true && !wasCompleted) set.completedAt = nowIso()
       if (patch.completed === false) set.completedAt = null
       this.scheduleSave()
+    },
+    autocompleteSet(sessionExerciseId: string, setId: string): boolean {
+      if (!this.draft || this.mutating) return false
+      const exercise = this.draft.exercises.find((item) => item.id === sessionExerciseId)
+      const set = exercise?.sets.find((item) => item.id === setId)
+      if (!exercise || !set || set.completed) return false
+      const view = this.setViews[setId]
+      if (!view || !view.canAutocomplete || !view.reference) return false
+      set.weight = view.reference.weight
+      set.reps = view.reference.reps
+      set.rir = view.reference.rir
+      set.completed = false
+      set.completedAt = null
+      set.updatedAt = nowIso()
+      this.scheduleSave()
+      return true
+    },
+    autocompleteExercise(sessionExerciseId: string): number {
+      if (!this.draft || this.mutating) return 0
+      const exercise = this.draft.exercises.find((item) => item.id === sessionExerciseId)
+      if (!exercise) return 0
+      const views = this.setViews
+      const now = nowIso()
+      let copied = 0
+      for (const set of exercise.sets) {
+        if (set.completed) continue
+        const view = views[set.id]
+        if (!view || !view.canAutocomplete || !view.reference) continue
+        set.weight = view.reference.weight
+        set.reps = view.reference.reps
+        set.rir = view.reference.rir
+        set.completed = false
+        set.completedAt = null
+        set.updatedAt = now
+        copied += 1
+      }
+      if (copied > 0) this.scheduleSave()
+      return copied
     },
     async mutate(work: (sessionId: string) => Promise<unknown>) {
       if (!this.draft || this.mutating) return null
@@ -218,6 +403,7 @@ export const useSessionStore = defineStore('session', {
         if (result.kind === 'completed') {
           this.draft = null
           this.saveState = 'idle'
+          this.resetReferences()
         } else {
           this.saveState = 'saved'
         }
@@ -246,6 +432,7 @@ export const useSessionStore = defineStore('session', {
         await sessionWriter.discard(sessionId)
         this.draft = null
         this.saveState = 'idle'
+        this.resetReferences()
       } catch (error) {
         this.saveState = 'error'
         this.saveError = error instanceof Error ? error.message : 'No se pudo descartar la sesión.'

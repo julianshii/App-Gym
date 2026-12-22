@@ -2,6 +2,7 @@ import type { CalendarDate } from './types'
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/
 const MS_PER_DAY = 86_400_000
+const SHORT_MONTHS_ES_AR = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 export function localDateISO(date: Date): string {
   const year = date.getFullYear().toString().padStart(4, '0')
@@ -79,4 +80,18 @@ export function addCalendarMonths(date: CalendarDate, months: number): CalendarD
   const normalizedMonth = ((monthIndex % 12) + 12) % 12
   const day = Math.min(parts.day, daysInMonth(year, normalizedMonth))
   return formatParts({ year, month: normalizedMonth + 1, day })
+}
+
+export function formatCalendarDate(date: CalendarDate): string {
+  const parts = parseParts(date)
+  if (!parts) return date
+  return `${parts.day} ${SHORT_MONTHS_ES_AR[parts.month - 1]} ${parts.year}`
+}
+
+export function formatRelativeCalendarDate(refDate: CalendarDate, currentDate: CalendarDate): string {
+  const diff = diffCalendarDays(refDate, currentDate)
+  if (diff === null || diff < 0) return formatCalendarDate(refDate)
+  if (diff === 0) return 'hoy'
+  if (diff === 1) return 'ayer'
+  return `hace ${diff} días`
 }

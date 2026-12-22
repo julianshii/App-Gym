@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { addCalendarDays, addCalendarMonths, compareCalendarDates, diffCalendarDays, isCalendarDate, localDateISO } from './dates'
+import { addCalendarDays, addCalendarMonths, compareCalendarDates, diffCalendarDays, formatCalendarDate, formatRelativeCalendarDate, isCalendarDate, localDateISO } from './dates'
 
 describe('localDateISO', () => {
   it('usa componentes locales', () => {
@@ -87,5 +87,30 @@ describe('addCalendarMonths', () => {
   it('devuelve null para entradas inválidas', () => {
     expect(addCalendarMonths('2026-02-30', 1)).toBeNull()
     expect(addCalendarMonths('2026-01-01', 1.5)).toBeNull()
+  })
+})
+
+describe('formatCalendarDate', () => {
+  it('formatea meses cortos es-AR sin corrimiento de huso', () => {
+    expect(formatCalendarDate('2026-01-10')).toBe('10 ene 2026')
+    expect(formatCalendarDate('2026-12-01')).toBe('1 dic 2026')
+  })
+
+  it('devuelve la entrada si es inválida', () => {
+    expect(formatCalendarDate('2026-02-30')).toBe('2026-02-30')
+  })
+})
+
+describe('formatRelativeCalendarDate(refDate, currentDate)', () => {
+  it('calcula hoy, ayer y hace N días', () => {
+    expect(formatRelativeCalendarDate('2026-03-10', '2026-03-10')).toBe('hoy')
+    expect(formatRelativeCalendarDate('2026-03-09', '2026-03-10')).toBe('ayer')
+    expect(formatRelativeCalendarDate('2026-03-04', '2026-03-10')).toBe('hace 6 días')
+    expect(formatRelativeCalendarDate('2025-12-22', '2026-03-10')).toBe('hace 78 días')
+  })
+
+  it('hace fallback a fecha exacta si diff < 0 o fecha inválida', () => {
+    expect(formatRelativeCalendarDate('2026-03-11', '2026-03-10')).toBe('11 mar 2026')
+    expect(formatRelativeCalendarDate('2026-02-30', '2026-03-10')).toBe('2026-02-30')
   })
 })

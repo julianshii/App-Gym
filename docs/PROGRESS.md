@@ -191,3 +191,45 @@ settings:              'key',
 - `saveSessionDraft()` hace reemplazo completo de sets/ejercicios (simple y seguro, pero más escrituras que un patch fino).
 - La vista de sesión no muestra historial de sesiones previas ni edición de sesiones completadas.
 - QA táctil real en Galaxy S24 pendiente (360×780 / 412×915) para validar confort de carga con una mano.
+
+## Fase 3B — Referencia "última vez", autocompletado y badges de sobrecarga (completada)
+
+### Qué se hizo
+
+- `src/domain/dates.ts` (+ `dates.spec.ts`): `formatCalendarDate` (meses cortos es-AR `ene..dic` reusando `parseParts`, sin `new Date(dateStr)`) y `formatRelativeCalendarDate(refDate, currentDate)` (`diff < 0` o inválida → fallback a `formatCalendarDate`).
+- `src/domain/labels.ts`: `COMPARISON_LABELS` (`better: 'Mejoró' ↑`, `same: 'Igual' =`, `worse: 'Bajó' ↓`, `neutral: 'Sin comparar' –`) con clases de alto contraste existentes en `style.css`.
+- `src/services/sessionReference.ts`:
+  - `resolveSessionBodyWeightKg(date, repos)` para resolver el peso corporal más cercano una sola vez por sesión.
+  - `getLastTimeReference(exerciseId, activeSessionId, repos)` reusando `getLastCompletedByExercise` e `isUsefulSet`, tomando la primera ocurrencia por `order` ascendente (desempate por `id`) e incluyendo `loadTypeSnapshot` (sin `bodyWeightKg` duplicado ni fallback interno a `listDescending()`).
+  - `matchSetReference` por coincidencia estricta `(setType, setNumber)`.
+  - `compareWithReference` delegando a `compareSets(current, previous, { loadType, bodyWeightKg })`, devolviendo `'neutral'` si falta referencia, si `!isUsefulSet(current)` o si `reference.loadTypeSnapshot !== loadType`.
+  - `formatSetReferenceText` mostrando `" kg"` de forma consistente en todos los valores numéricos (ej. `"80 kg × 10 @ RIR 2"`, `"22,5 kg × 8 @ RIR 1"`, `"-15 kg × 8 @ RIR —"`), `"PC"` cuando `weight === null` en `peso_corporal_mas_lastre`, `"—"` si `weight === null` en otro tipo y `"—"` cuando `rir === null` (nunca `"null"`).
+- `src/stores/sessionStore.ts`:
+  - Estado `references`, `loadingReferences`, `bodyWeightKg` y seguimiento no reactivo por instancia (`WeakMap` con `generation` e `inflight`), con `resetReferences()` en `loadActive()`, `start()`, `finish()` completado y `discard()`.
+  - `bodyWeightKg` resuelto una sola vez en `loadActive()` y `start()`.
+  - `loadReference(exerciseId)` con dedupe `inflight` y guard de `sessionId` + `generation` para descartar resultados obsoletos si cambia la sesión activa durante el `await`.
+  - Getter reactivo `setViews` con `reference`, `referenceText`, `comparison`, `relativeDate`, `exactDate`, `loadTypeChanged` y `canAutocomplete` (`false` si falta referencia, si `loadTypeSnapshot` difiere, si `set.completed === true`, o si `weight/reps/rir` ya coinciden incluyendo `null === null`).
+  - `autocompleteSet` y `autocompleteExercise` (un solo batch + un único `scheduleSave()`, respetando `mutating`, sin crear ni borrar series, dejando `completed: false` / `completedAt: null` y sin pisar series completadas).
+- UI:
+  - `SetRow.vue`: sub-fila de referencia con `flex-wrap` + `min-w-0`, `"Otro tipo de carga"` cuando cambia el `loadTypeSnapshot`, badge accesible (ícono + texto + `aria-label`) y botón `"Copiar"` (`min-h-12`, disabled si `!canAutocomplete`).
+  - `SessionExerciseCard.vue`: encabezado `"Última vez: ..."` / `"Sin referencia"`, aviso `"Otro tipo de carga"` si difiere `loadTypeSnapshot`, botón `"Copiar todas las anteriores"` (`min-h-12`, disabled sin coincidencias editables).
+  - `SessionView.vue`: `watch` sobre clave primitiva (`${sessionId}|${exerciseIdsKey}`) con `exerciseId` únicos ordenados unidos por `,`.
+- Tests nuevos y ampliados: `src/domain/dates.spec.ts`, `tests/services/sessionReference.spec.ts`, `tests/stores/sessionStore.spec.ts`, `tests/components/SetRow.spec.ts` y `tests/components/SessionExerciseCard.spec.ts`.
+
+### Decisiones
+
+- Se eliminó `bodyWeightKg` de `LastTimeReference` para evitar dos fuentes de verdad: el store lo resuelve una sola vez vía `resolveSessionBodyWeightKg` y lo pasa explícito a `compareWithReference`.
+- `formatSetReferenceText` incluye `" kg"` en todos los pesos numéricos (no solo en `peso_corporal_mas_lastre`) para evitar ambigüedad visual.
+- El tracking `inflight`/`generation` vive en un `WeakMap` sobre `toRaw(this)` para aislar instancias de Pinia en tests sin envolver `Promise`s en proxies reactivos.
+- Ante `loadTypeSnapshot` distinto entre la referencia y el ejercicio actual, `comparison` queda en `'neutral'`, `canAutocomplete` en `false` y la UI muestra `"Otro tipo de carga"`.
+- Alcance estricto respetado: cero código de Fase 3C (`services/platform/`, `settings.restTimer`, timer por timestamps, Wake Lock, alertas, resumen, `navigator.*`, `setInterval`).
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 20 archivos / 241 tests, `vite build` en 837 ms).
+- Greps de reglas duras: sin Dexie/`db` fuera de `src/data/`; sin `crypto.randomUUID()` fuera de `domain/ids.ts`; sin `toISOString().slice`; sin `navigator.*`; sin `setInterval`.
+
+### Deuda conocida
+
+- Falta Fase 3C: `services/platform/`, temporizador de descanso por timestamps (`settings.restTimer`), Wake Lock, alertas y pantalla de resumen.
+- QA táctil real en Galaxy S24 (360×780 / 412×915) pendiente para validar en dispositivo que el wrap de `SetRow` y `SessionExerciseCard` resulte cómodo con una mano.

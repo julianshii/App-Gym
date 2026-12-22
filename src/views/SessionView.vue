@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import ConfirmSheet from '@/components/ui/ConfirmSheet.vue'
@@ -30,6 +30,32 @@ const saveLabel = {
   saved: 'Guardado',
   error: 'No se pudo guardar',
 } as const
+
+const exerciseIdsKey = computed(() => {
+  const ids = new Set((session.draft?.exercises ?? []).map((exercise) => exercise.exerciseId))
+  return [...ids].sort().join(',')
+})
+
+const referenceWatchKey = computed(() => {
+  const sessionId = session.draft?.session.id ?? ''
+  if (!sessionId || !exerciseIdsKey.value) return ''
+  return `${sessionId}|${exerciseIdsKey.value}`
+})
+
+watch(
+  referenceWatchKey,
+  (value) => {
+    if (!value) return
+    const parts = value.split('|')
+    const idsPart = parts[1] ?? ''
+    for (const exerciseId of idsPart.split(',')) {
+      if (exerciseId && !(exerciseId in session.references)) {
+        session.loadReference(exerciseId).catch(() => undefined)
+      }
+    }
+  },
+  { immediate: true },
+)
 
 const finishMessage = computed(() => {
   const sets = (session.draft?.exercises ?? []).flatMap((exercise) => exercise.sets)
@@ -242,10 +268,16 @@ function removeSet(setId: string) {
         :exercise="exercise"
         :can-move-up="index > 0"
         :can-move-down="index < session.draft.exercises.length - 1"
+        :reference="session.references[exercise.exerciseId] ?? null"
+        :loading-reference="Boolean(session.loadingReferences[exercise.exerciseId])"
+        :session-date="session.draft.session.date"
+        :set-views="session.setViews"
         @patch-set="(setId, patch) => patchSet(exercise.id, setId, patch)"
         @change-type="changeType"
         @add-set="(type) => addSet(exercise.id, type)"
         @remove-set="removeSet"
+        @autocomplete-set="(setId) => session.autocompleteSet(exercise.id, setId)"
+        @autocomplete-exercise="session.autocompleteExercise(exercise.id)"
         @note="session.patchExercise(exercise.id, $event)"
         @replace="openReplace(exercise.id, exercise.exerciseId, exercise.order)"
         @remove="removeExercise(exercise.id, exercise.exerciseId, exercise.order, exercise.nameSnapshot)"

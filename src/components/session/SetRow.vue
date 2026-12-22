@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
-import { LOAD_TYPE_LABELS } from '@/domain/labels'
+import { COMPARISON_LABELS, LOAD_TYPE_LABELS } from '@/domain/labels'
 import type { LoadType, SetLog, SetType } from '@/domain/types'
+import type { SetView } from '@/stores/sessionStore'
 
 const props = withDefaults(
   defineProps<{
@@ -11,15 +12,21 @@ const props = withDefaults(
     increment: number
     targetText?: string
     canRemove?: boolean
+    view?: SetView | null
   }>(),
-  { targetText: '', canRemove: true },
+  { targetText: '', canRemove: true, view: null },
 )
 
 const emit = defineEmits<{
   patch: [patch: Partial<SetLog>]
   'change-type': [setType: SetType]
   remove: []
+  autocomplete: []
 }>()
+
+const comparisonMeta = computed(() =>
+  props.view ? COMPARISON_LABELS[props.view.comparison] : null,
+)
 
 const typeLabels: Record<SetType, string> = {
   warmup: 'Calentamiento',
@@ -72,13 +79,13 @@ function toggleCompleted(): void {
 <template>
   <div class="rounded-2xl border border-border bg-surface-raised p-3">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
         <span class="min-h-8 rounded-lg border px-2 py-1 text-xs font-semibold" :class="typeClasses[set.setType]">
           {{ typeLabels[set.setType] }} {{ set.setNumber }}
         </span>
-        <span v-if="targetText" class="truncate text-xs text-text-muted">{{ targetText }}</span>
+        <span v-if="targetText" class="min-w-0 break-words text-xs text-text-muted">{{ targetText }}</span>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <select
           :value="set.setType"
           class="min-h-12 min-w-12 rounded-xl border border-border bg-surface px-2 text-sm text-text"
@@ -97,6 +104,38 @@ function toggleCompleted(): void {
           @click="emit('remove')"
         >
           ×
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="view"
+      class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2"
+    >
+      <div class="min-w-0 flex-1">
+        <p class="break-words text-xs text-text-muted">Anterior: {{ view.referenceText }}</p>
+        <p v-if="view.loadTypeChanged" class="mt-1 text-xs font-medium text-warning">
+          Otro tipo de carga
+        </p>
+      </div>
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <span
+          v-if="comparisonMeta"
+          class="inline-flex min-h-8 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold"
+          :class="comparisonMeta.classes"
+          :aria-label="`Comparación: ${comparisonMeta.text}`"
+        >
+          <span aria-hidden="true">{{ comparisonMeta.icon }}</span>
+          <span>{{ comparisonMeta.text }}</span>
+        </span>
+        <button
+          type="button"
+          class="min-h-12 min-w-12 rounded-xl border border-border bg-surface-raised px-3 text-xs font-semibold text-text disabled:cursor-not-allowed disabled:opacity-40"
+          :disabled="!view.canAutocomplete"
+          aria-label="Copiar serie anterior"
+          @click="emit('autocomplete')"
+        >
+          Copiar
         </button>
       </div>
     </div>
