@@ -292,3 +292,43 @@ settings:              'key',
 
 - Alertas de descanso garantizadas con pantalla bloqueada quedan para Fase 10 (Capacitor + notificaciones nativas).
 - QA real en Samsung Galaxy S24 pendiente para verificar Wake Lock, vibración, recarga con descanso en curso y ergonomía a una mano.
+
+## Fase 4 — Peso corporal (completada)
+
+### Qué se hizo
+
+- `src/domain/dates.ts` (+ `dates.spec.ts`): se agregó `formatShortCalendarDate` (ej. `"10 ene"`, `"1 dic"`) reutilizando `parseParts` y `SHORT_MONTHS_ES_AR` para ticks compactos en el eje X a 360px.
+- `src/services/bodyWeight.ts`:
+  - `validateBodyWeightInput` (`20–500 kg`, fecha válida, bloqueo de fecha futura con `today` explícito, nota opcional hasta 140 caracteres).
+  - `upsertBodyWeight` (transaccional, preserva `id`/`createdAt`, preserva `existing.note` solo cuando `note === undefined` y guarda `''` cuando llega explícita, marca `isSample: false`), `deleteBodyWeight`, `listBodyWeightLogs`, `getBodyWeightByDate`.
+  - `buildBodyWeightChartData(logs, range, today)`: ordena ascendente, calcula `movingAverageByDays(allPoints, 7)` sobre el histórico completo **antes** de filtrar por rango con `filterByRange` (no pierde registros previos al corte), y deriva `stats` (`count`, `min`, `max`, `delta`, `deltaPct`; con 1 punto deja `delta`/`deltaPct` en `null`).
+- `src/services/sessionSummary.ts`: `upsertTodayBodyWeight` ahora delega en `upsertBodyWeight`, eliminando validación duplicada y corrigiendo el bug que pisaba notas existentes con `''`.
+- `src/composables/useChartTheme.ts`: lee los tokens reales `--app-*` de `src/style.css` vía `getComputedStyle(document.documentElement)` con fallbacks seguros para SSR/`happy-dom`.
+- `src/components/charts/TimeSeriesChart.vue`: wrapper genérico reutilizable para Fase 5 sobre `Line` de `vue-chartjs`:
+  - Tree-shaking estricto (`LinearScale`, `PointElement`, `LineElement`, `Tooltip`, `Legend`; sin `CategoryScale`).
+  - Escala X `LinearScale` en días calendario desde `originDate` compartido, con padding simétrico `±1` día cuando hay 1 solo punto (`stepSize: 1`) y sin etiquetas duplicadas.
+  - `interaction: { mode: 'nearest', axis: 'x', intersect: false }`, `animation: false`, `maintainAspectRatio: false`, `computed` reactivos para `chartData`/`chartOptions` y evento `select-point`.
+- `src/stores/bodyWeightStore.ts`: estado en memoria para `range` (default `'1M'`) y `showMovingAvg` (default `true`), sin tocar `Settings`.
+- `src/components/ui/SegmentedControl.vue`: ajuste menor (`whitespace-nowrap px-1`) para legibilidad de las 5 opciones a 360px.
+- UI de peso corporal:
+  - `src/components/weight/BodyWeightForm.vue`: `NumberStepper` paso `0,1` sin `:min`/`:max` (evita clampeo silencioso en `15`/`600`), precarga último peso si no hay registro en la fecha elegida (vacío si no hay registros), cambia a `"Actualizar"` y precarga peso+nota en fechas existentes, limpia `note` al pasar a una fecha sin registro, `<input type="date" :max="today">` y `scrollIntoView` expuesto.
+  - `src/components/weight/BodyWeightList.vue`: lista vertical sin scroll horizontal con fecha, peso (`formatNumber`), nota y botones `Editar` / `Borrar` (`min-h-12`).
+  - `src/views/WeightView.vue`: subtítulo con `formatRelativeCalendarDate`, `SegmentedControl` a ancho completo (`328 px`), toggle `"Media 7 d"`, stats en `grid-cols-3` con `%` en segunda línea `text-xs` y `—` con 1 punto, estados vacío/rango vacío/1 punto y `ConfirmSheet` para borrado.
+- Tests nuevos y ampliados: `tests/services/bodyWeight.spec.ts`, `tests/components/BodyWeightForm.spec.ts`, `tests/services/sessionSummary.spec.ts` (preservación de nota) y `src/domain/dates.spec.ts` (`formatShortCalendarDate`).
+
+### Decisiones
+
+- Se implementó Fase 4 antes de Fases 6 y 8 por pedido explícito del usuario; no tiene dependencias técnicas con ellas.
+- Se usó `LinearScale` en días calendario en `TimeSeriesChart` para representar huecos reales sin agregar adapters de fechas.
+- No se modificó el esquema Dexie ni `Settings`; `range` y `showMovingAvg` viven en memoria en `bodyWeightStore`.
+- `NumberStepper` no recibe `min`/`max` en el formulario de peso para que los valores fuera de `20–500 kg` no se clampeen silenciosamente y muestren error inline.
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 27 archivos / 287 tests, `vite build` en 957 ms).
+- Greps de reglas duras: sin Dexie/`db` fuera de `src/data/`; sin `navigator.*` fuera de `src/services/platform/`; sin `crypto.randomUUID()` en código productivo fuera de `src/domain/ids.ts`; sin `toISOString().slice`; sin `CategoryScale`; sin `as unknown as`.
+
+### Deuda conocida
+
+- El `grid-cols-3`, el `SegmentedControl` y la legibilidad del gráfico/tooltip táctil requieren QA visual real en Samsung Galaxy S24 (360×780 / 412×915).
+- Fases pendientes del roadmap: Fase 5 (Estadísticas/fuerza relativa/PRs), Fase 6 (Historial y backup JSON/CSV), Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel) y Fase 9/10 opcionales.

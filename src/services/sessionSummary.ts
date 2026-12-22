@@ -1,12 +1,12 @@
 import { repositories as defaultRepositories, type Repositories } from '@/data'
 import { nearestBodyWeight } from '@/domain/bodyWeight'
 import { compareCalendarDates, formatCalendarDate } from '@/domain/dates'
-import { generateId } from '@/domain/ids'
 import { formatNumber } from '@/domain/numbers'
 import { detectNewPRs, type PRSetInput } from '@/domain/prs'
 import type { BodyWeightLog, CalendarDate, LoadType, PRKind, WorkoutSession } from '@/domain/types'
 import { sessionVolume, setVolume } from '@/domain/volume'
 import { formatDuration } from '@/composables/useSessionClock'
+import { upsertBodyWeight } from '@/services/bodyWeight'
 
 export interface SummaryPRItem {
   exerciseId: string
@@ -180,19 +180,7 @@ export async function upsertTodayBodyWeight(
   weightKg: number,
   repos: Repositories = defaultRepositories,
 ): Promise<BodyWeightLog> {
-  if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 500) {
-    throw new Error('Ingresá un peso corporal entre 20 y 500 kg.')
-  }
-  const now = new Date().toISOString()
-  return repos.bodyWeightLogs.upsertByDate({
-    id: generateId(),
-    createdAt: now,
-    updatedAt: now,
-    date,
-    weightKg,
-    note: '',
-    isSample: false,
-  })
+  return upsertBodyWeight({ date, weightKg }, repos)
 }
 
 export function formatPrValue(pr: SummaryPRItem): string {

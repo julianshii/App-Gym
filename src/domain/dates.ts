@@ -88,6 +88,12 @@ export function formatCalendarDate(date: CalendarDate): string {
   return `${parts.day} ${SHORT_MONTHS_ES_AR[parts.month - 1]} ${parts.year}`
 }
 
+export function formatShortCalendarDate(date: CalendarDate): string {
+  const parts = parseParts(date)
+  if (!parts) return date
+  return `${parts.day} ${SHORT_MONTHS_ES_AR[parts.month - 1]}`
+}
+
 export function formatRelativeCalendarDate(refDate: CalendarDate, currentDate: CalendarDate): string {
   const diff = diffCalendarDays(refDate, currentDate)
   if (diff === null || diff < 0) return formatCalendarDate(refDate)

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { addCalendarDays, addCalendarMonths, compareCalendarDates, diffCalendarDays, formatCalendarDate, formatRelativeCalendarDate, isCalendarDate, localDateISO } from './dates'
+import { addCalendarDays, addCalendarMonths, compareCalendarDates, diffCalendarDays, formatCalendarDate, formatRelativeCalendarDate, formatShortCalendarDate, isCalendarDate, localDateISO } from './dates'
 
 describe('localDateISO', () => {
   it('usa componentes locales', () => {
@@ -98,6 +98,17 @@ describe('formatCalendarDate', () => {
 
   it('devuelve la entrada si es inválida', () => {
     expect(formatCalendarDate('2026-02-30')).toBe('2026-02-30')
+  })
+})
+
+describe('formatShortCalendarDate', () => {
+  it('formatea día y mes corto es-AR', () => {
+    expect(formatShortCalendarDate('2026-01-10')).toBe('10 ene')
+    expect(formatShortCalendarDate('2026-12-01')).toBe('1 dic')
+  })
+
+  it('devuelve la entrada si es inválida', () => {
+    expect(formatShortCalendarDate('2026-02-30')).toBe('2026-02-30')
   })
 })
 

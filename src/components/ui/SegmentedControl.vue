@@ -31,7 +31,7 @@ function select(option: Option): void {
       v-for="option in options"
       :key="option.value"
       type="button"
-      class="min-h-12 min-w-0 rounded-lg px-2 text-sm font-medium"
+      class="min-h-12 min-w-0 whitespace-nowrap rounded-lg px-1 text-sm font-medium"
       :class="option.value === modelValue ? 'bg-accent text-bg' : 'text-text-muted'"
       :aria-pressed="option.value === modelValue"
       @click="select(option)"

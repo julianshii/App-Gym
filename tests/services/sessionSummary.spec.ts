@@ -78,14 +78,17 @@ describe('sessionSummary service', () => {
     expect(text).toContain('Nuevos PRs:')
   })
 
-  it('upserts body weight preserving id on same date and validates range', async () => {
+  it('upserts body weight preserving id and existing note on same date and validates range', async () => {
     await expect(upsertTodayBodyWeight('2026-03-10', 10)).rejects.toThrow(/20 y 500/)
     await expect(upsertTodayBodyWeight('2026-03-10', 600)).rejects.toThrow(/20 y 500/)
 
-    await repositories.bodyWeightLogs.save(bodyWeightLog({ id: 'bw-existing', date: '2026-03-10', weightKg: 80 }))
+    await repositories.bodyWeightLogs.save(
+      bodyWeightLog({ id: 'bw-existing', date: '2026-03-10', weightKg: 80, note: 'En ayunas' }),
+    )
     const updated = await upsertTodayBodyWeight('2026-03-10', 79.6)
     expect(updated.id).toBe('bw-existing')
     expect(updated.weightKg).toBe(79.6)
+    expect(updated.note).toBe('En ayunas')
     expect(await repositories.bodyWeightLogs.list()).toHaveLength(1)
   })
 
