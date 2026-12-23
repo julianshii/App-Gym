@@ -13,23 +13,22 @@ import {
 } from 'chart.js'
 import { Line } from 'vue-chartjs'
 import { useChartTheme, type ChartColorToken } from '@/composables/useChartTheme'
-import {
-  addCalendarDays,
-  compareCalendarDates,
-  diffCalendarDays,
-  formatCalendarDate,
-  formatShortCalendarDate,
-} from '@/domain/dates'
+import { formatCalendarDate } from '@/domain/dates'
 import { formatNumber } from '@/domain/numbers'
 import type { CalendarDate } from '@/domain/types'
+import {
+  buildBaseTooltipOptions,
+  buildLinearXScale,
+  buildLinearYScale,
+  prepareTimeSeries,
+  type BaseTimeSeriesPoint,
+} from './timeSeriesUtils'
 
 ChartJS.register(LinearScale, PointElement, LineElement, Tooltip, Legend)
 
-export interface TimeSeriesPoint {
-  date: CalendarDate
-  value: number
-  meta?: Record<string, unknown>
-}
+export type TimeSeriesPoint = BaseTimeSeriesPoint
+
+export type TimeSeriesPointStyle = 'circle' | 'triangle' | 'rectRot'
 
 export interface TimeSeriesDataset {
   id: string
@@ -38,9 +37,12 @@ export interface TimeSeriesDataset {
   colorToken?: ChartColorToken
   dashed?: boolean
   pointRadius?: number
+  pointStyle?: TimeSeriesPointStyle
   borderWidth?: number
+  showLine?: boolean
   showPoints?: boolean
   spanGaps?: boolean
+  excludeFromTooltip?: boolean
 }
 
 export interface TimeSeriesSelectEvent {
@@ -58,6 +60,11 @@ const props = withDefaults(
     formatValue?: (value: number) => string
     formatXTick?: (date: CalendarDate) => string
     formatXTooltip?: (date: CalendarDate) => string
+    formatTooltipAfterBody?: (
+      datasetId: string,
+      point: TimeSeriesPoint,
+      index: number,
+    ) => string[]
   }>(),
   {
     ariaLabel: 'Gráfico de evolución',
@@ -66,6 +73,7 @@ const props = withDefaults(
     formatValue: (value: number) => formatNumber(value),
     formatXTick: undefined,
     formatXTooltip: (date: CalendarDate) => formatCalendarDate(date),
+    formatTooltipAfterBody: undefined,
   },
 )
 
@@ -75,55 +83,7 @@ const emit = defineEmits<{
 
 const { theme, resolveColor } = useChartTheme()
 
-const preparedSeries = computed(() => {
-  const nonEmpty = props.series.map((dataset) => ({
-    dataset,
-    points: [...dataset.points]
-      .filter((point) => Number.isFinite(point.value))
-      .sort((a, b) => compareCalendarDates(a.date, b.date)),
-  }))
-
-  let originDate: CalendarDate | null = null
-  for (const item of nonEmpty) {
-    const first = item.points[0]
-    if (!first) continue
-    if (originDate === null || compareCalendarDates(first.date, originDate) < 0) {
-      originDate = first.date
-    }
-  }
-
-  let minX = 0
-  let maxX = 0
-  let minY: number | null = null
-  let maxY: number | null = null
-  let hasPoints = false
-
-  const mapped = nonEmpty.map(({ dataset, points }) => {
-    const data: Point[] = []
-    if (originDate !== null) {
-      for (const point of points) {
-        const x = diffCalendarDays(originDate, point.date)
-        if (x === null) continue
-        if (!hasPoints) {
-          minX = x
-          maxX = x
-          minY = point.value
-          maxY = point.value
-          hasPoints = true
-        } else {
-          if (x < minX) minX = x
-          if (x > maxX) maxX = x
-          if (minY === null || point.value < minY) minY = point.value
-          if (maxY === null || point.value > maxY) maxY = point.value
-        }
-        data.push({ x, y: point.value })
-      }
-    }
-    return { dataset, points, data }
-  })
-
-  return { originDate, minX, maxX, minY, maxY, hasPoints, mapped }
-})
+const preparedSeries = computed(() => prepareTimeSeries(props.series))
 
 const chartData = computed<ChartData<'line', Point[]>>(() => ({
   datasets: preparedSeries.value.mapped.map(({ dataset, data }) => {
@@ -138,6 +98,8 @@ const chartData = computed<ChartData<'line', Point[]>>(() => ({
       backgroundColor: color,
       borderWidth: dataset.borderWidth ?? 2,
       borderDash: dataset.dashed ? [6, 4] : undefined,
+      showLine: dataset.showLine ?? true,
+      pointStyle: dataset.pointStyle ?? 'circle',
       pointRadius: showPoints ? baseRadius : 0,
       pointHoverRadius: 6,
       pointHitRadius: 16,
@@ -152,11 +114,8 @@ const chartData = computed<ChartData<'line', Point[]>>(() => ({
 }))
 
 const chartOptions = computed<ChartOptions<'line'>>(() => {
-  const { originDate, minX, maxX, minY, maxY, hasPoints, mapped } = preparedSeries.value
-  const singleDay = hasPoints && minX === maxX
-  const spanDays = hasPoints ? maxX - minX : 0
-  const xMin = singleDay ? minX - 1 : minX
-  const xMax = singleDay ? maxX + 1 : maxX
+  const prepared = preparedSeries.value
+  const { minY, maxY, mapped, originDate } = prepared
 
   let suggestedMinY: number | undefined
   let suggestedMaxY: number | undefined
@@ -165,6 +124,13 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     suggestedMinY = minY - pad
     suggestedMaxY = maxY + pad
   }
+
+  const baseTooltip = buildBaseTooltipOptions(
+    theme,
+    originDate,
+    props.formatValue,
+    props.formatXTooltip,
+  )
 
   return {
     responsive: true,
@@ -176,15 +142,17 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
       intersect: false,
     },
     onClick: (_event, elements) => {
-      const first = elements[0]
-      if (!first) return
-      const seriesItem = mapped[first.datasetIndex]
-      const point = seriesItem?.points[first.index]
+      const target = elements.find(
+        (element) => !mapped[element.datasetIndex]?.dataset.excludeFromTooltip,
+      )
+      if (!target) return
+      const seriesItem = mapped[target.datasetIndex]
+      const point = seriesItem?.points[target.index]
       if (!seriesItem || !point) return
       emit('select-point', {
         datasetId: seriesItem.dataset.id,
         point,
-        index: first.index,
+        index: target.index,
       })
     },
     plugins: {
@@ -200,86 +168,32 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
         },
       },
       tooltip: {
-        backgroundColor: theme.surfaceRaised,
-        borderColor: theme.border,
-        borderWidth: 1,
-        titleColor: theme.text,
-        bodyColor: theme.text,
-        padding: 10,
-        displayColors: true,
+        ...baseTooltip,
+        filter: (item) => !mapped[item.datasetIndex]?.dataset.excludeFromTooltip,
         callbacks: {
-          title: (items) => {
+          ...baseTooltip.callbacks,
+          afterBody: (items) => {
+            if (!props.formatTooltipAfterBody) return []
             const first = items[0]
-            if (!first || originDate === null) return ''
-            const rawX = first.parsed.x
-            if (rawX === null || !Number.isFinite(rawX)) return ''
-            const date = addCalendarDays(originDate, Math.round(rawX))
-            return date ? props.formatXTooltip(date) : ''
-          },
-          label: (item) => {
-            const rawY = item.parsed.y
-            if (rawY === null || !Number.isFinite(rawY)) return ''
-            const prefix = item.dataset.label ? `${item.dataset.label}: ` : ''
-            return `${prefix}${props.formatValue(rawY)}`
+            if (!first) return []
+            const seriesItem = mapped[first.datasetIndex]
+            const point = seriesItem?.points[first.dataIndex]
+            if (!seriesItem || !point) return []
+            return props.formatTooltipAfterBody(
+              seriesItem.dataset.id,
+              point,
+              first.dataIndex,
+            )
           },
         },
       },
     },
     scales: {
-      x: {
-        type: 'linear',
-        min: hasPoints ? xMin : undefined,
-        max: hasPoints ? xMax : undefined,
-        grid: {
-          color: theme.grid,
-        },
-        border: {
-          color: theme.border,
-        },
-        ticks: {
-          color: theme.textMuted,
-          precision: 0,
-          stepSize: singleDay ? 1 : undefined,
-          autoSkip: true,
-          maxTicksLimit: singleDay ? 3 : 5,
-          maxRotation: 0,
-          font: {
-            family: theme.fontFamily,
-            size: 11,
-          },
-          callback: (value) => {
-            if (originDate === null) return ''
-            const numeric = typeof value === 'number' ? value : Number(value)
-            if (!Number.isInteger(numeric)) return ''
-            const date = addCalendarDays(originDate, numeric)
-            if (!date) return ''
-            if (props.formatXTick) return props.formatXTick(date)
-            return spanDays > 300 ? formatCalendarDate(date) : formatShortCalendarDate(date)
-          },
-        },
-      },
-      y: {
+      x: buildLinearXScale(prepared, theme, { formatXTick: props.formatXTick }),
+      y: buildLinearYScale(theme, props.formatValue, {
         suggestedMin: suggestedMinY,
         suggestedMax: suggestedMaxY,
-        grid: {
-          color: theme.grid,
-        },
-        border: {
-          color: theme.border,
-        },
-        ticks: {
-          color: theme.textMuted,
-          maxTicksLimit: 5,
-          font: {
-            family: theme.fontFamily,
-            size: 11,
-          },
-          callback: (value) => {
-            const numeric = typeof value === 'number' ? value : Number(value)
-            return Number.isFinite(numeric) ? props.formatValue(numeric) : ''
-          },
-        },
-      },
+      }),
     },
   }
 })

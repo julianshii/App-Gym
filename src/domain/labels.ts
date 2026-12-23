@@ -31,6 +31,12 @@ export const LOAD_TYPE_LABELS: Record<LoadType, string> = {
   peso_corporal_mas_lastre: 'Peso corporal + lastre',
 }
 
+export const LOAD_TYPE_SHORT_LABELS: Record<LoadType, string> = {
+  total: 'Total',
+  por_mancuerna: 'Mancuerna',
+  peso_corporal_mas_lastre: 'PC + lastre',
+}
+
 export const LOAD_TYPE_HELP: Record<LoadType, string> = {
   total: 'Cargás el peso total (barra, máquina, polea o disco).',
   por_mancuerna: 'Cargás el peso de una sola mancuerna.',

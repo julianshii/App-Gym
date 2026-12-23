@@ -183,7 +183,7 @@ export async function upsertTodayBodyWeight(
   return upsertBodyWeight({ date, weightKg }, repos)
 }
 
-export function formatPrValue(pr: SummaryPRItem): string {
+export function formatPrValue(pr: Pick<SummaryPRItem, 'kind' | 'value' | 'weight'>): string {
   if (pr.kind === 'maxRepsAtWeight') {
     const weightText = pr.weight === null ? '—' : `${formatNumber(pr.weight)} kg`
     return `${formatNumber(pr.value)} reps con ${weightText}`

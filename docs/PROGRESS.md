@@ -332,3 +332,45 @@ settings:              'key',
 
 - El `grid-cols-3`, el `SegmentedControl` y la legibilidad del gráfico/tooltip táctil requieren QA visual real en Samsung Galaxy S24 (360×780 / 412×915).
 - Fases pendientes del roadmap: Fase 5 (Estadísticas/fuerza relativa/PRs), Fase 6 (Historial y backup JSON/CSV), Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel) y Fase 9/10 opcionales.
+
+## Fase 5 — Estadísticas, fuerza relativa y PRs (completada)
+
+### Qué se hizo
+
+- `src/services/statsService.ts`:
+  - `listExercisesWithHistory(repos)` lista solo ejercicios con sesiones `completed` y al menos una serie efectiva completada, ordenados por fecha más reciente, con `loadTypes` ordenados por recencia y respetando archivados/nombres snapshot.
+  - `loadExerciseStats(options)` deriva todo desde `setLogs` sin guardar PRs: separa por `loadTypeSnapshot` (default el más reciente), usa `nearestBodyWeight`, `effectiveLoad`, `e1rm`, `relativeStrength`, `findPRs`, `sessionVolume`, `filterByRange` y `trend`.
+  - PRs calculados sobre el histórico completo de `(exerciseId, loadTypeSnapshot)` (no filtrados por rango); `maxRepsAtWeight` ordenado descendente por peso registrado (`-15` arriba de `-20`), con peso y reps preservados aunque falte BW o la carga efectiva sea `<= 0`.
+  - Expone `lowPrecisionCount`, `missingRirSetsCount`, `omittedMissingBwSets`, `omittedNonPositiveSets`, `totalVolumeOmittedSets`, `staleBodyWeightInfo`, `hasSampleData`, `hasBodyWeightLogs`, `hasDumbbellNote`, `relativeStrengthDeltaPct` y metadatos por punto para e1RM, fuerza relativa y tonelaje.
+- `src/stores/statsStore.ts`: estado de UI y orquestación con `requestSeqMap = new WeakMap<object, number>()` + `nextRequestId`/`isLatestRequest` para descartar resultados de carreras async; persiste `lastStatsExerciseId` y `lastStatsRange` vía `settings.set` (sin pisar `restTimer`), con recuperación de valores inválidos.
+- Gráficos reutilizables:
+  - `src/components/charts/timeSeriesUtils.ts` centraliza `prepareTimeSeries`, `buildLinearXScale`, `buildLinearYScale` y `buildBaseTooltipOptions` tipados (`ScaleOptions<'linear'>`, `TooltipItem<'line' | 'bar'>`, `TimeSeriesTooltipOptions`); eje X `precision: 0`, `stepSize: 1` y padding `±1` día con 1 solo punto.
+  - `src/components/charts/TimeSeriesChart.vue`: `excludeFromTooltip` filtra el dataset superpuesto en tooltip y `onClick`; tree-shaking estricto sin `CategoryScale`.
+  - `src/components/charts/TimeSeriesBarChart.vue`: usa `BarController`, `BarElement`, `LinearScale`, `Tooltip`, `Legend`; `ChartData<'bar', BarDataPoint[]>` con `BarDataPoint = { x: number; y: number }`, padding `±1` día y ticks enteros para una sola barra.
+- UI de estadísticas:
+  - `src/views/StatsView.vue`: selector de ejercicio con historial, rangos `1M/3M/6M/1A/Todo`, selector de tipo de carga cuando hay más de uno, toggle e1RM `Ajustado por RIR`/`Clásico`, tendencia con `TrendHelpSheet`, fuerza relativa (`× BW` + `%` en rango), curva e1RM con superposición triangular de `lowPrecision`, barras de tonelaje, detalles de punto seleccionado, avisos de BW faltante/stale (`>14 días`), carga efectiva `<=0`, RIR faltante, series omitidas y datos de ejemplo, y atajo a `/peso`.
+  - `src/components/stats/PrCard.vue`: PRs de peso / mayor peso o menor asistencia, e1RM (con modo visible), volumen en serie y lista vertical de `maxRepsAtWeight` (8 filas + `"Ver todos (N)"`), con etiqueta compacta del tipo de carga y avisos de omisiones.
+  - `src/components/stats/StatsExercisePickerSheet.vue` (búsqueda sobre ejercicios con historial) y `src/components/stats/TrendHelpSheet.vue` (regresión lineal sobre mejor e1RM por día, mínimo 3 días, umbral `±1%`).
+  - `src/domain/labels.ts`: `LOAD_TYPE_SHORT_LABELS` (`Total`, `Mancuerna`, `PC + lastre`) para pantallas de 360px, sin reemplazar `LOAD_TYPE_LABELS`.
+- Tests: ampliados `tests/services/statsService.spec.ts` (fórmulas exactas rir/clásico, PRs históricos fuera de rango, separación por `loadTypeSnapshot`, BW/negative lastre, `relativeStrengthDeltaPct`, `usedZeroRirFallback`, `trend insufficient`, sample flags y omisiones) y creados `tests/stores/statsStore.spec.ts` y `tests/components/PrCard.spec.ts`.
+
+### Decisiones
+
+- Los PRs se derivan del histórico completo del `loadTypeSnapshot` activo; el rango solo acota las curvas, force relativa, tendencia y tonelaje.
+- `hasSampleData` considera sesión, `sessionExercise`, `setLog` y `bodyWeightLog` realmente usados en el cálculo.
+- `staleBodyWeightInfo` se reporta para `peso_corporal_mas_lastre` o cuando se usó BW en el cálculo; se elige la pesada más antigua (`diffDays` mayor) dentro del rango.
+- El dataset superpuesto de `lowPrecision` usa `excludeFromTooltip: true` y `onClick` lo ignora, de modo que el tooltip/tap siempre cae en el punto real de e1RM.
+- `SettingsRepository.set` es por clave individual; el store escribe solo `lastStatsExerciseId`/`lastStatsRange`, preservando `restTimer`.
+- Las etiquetas compactas de carga viven en `domain/labels.ts` para no duplicarlas en `StatsView` y `PrCard`.
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 30 archivos / 327 tests, `vite build`).
+- Greps de reglas duras: sin imports de Dexie/`db` fuera de `src/data/`; sin `navigator.*` fuera de `src/services/platform/`; sin `crypto.randomUUID()` en código productivo fuera de `src/domain/ids.ts`; sin `toISOString().slice`; sin `CategoryScale`; sin `as unknown as`, `@ts-ignore` ni `any`.
+- No se agregaron dependencias nuevas ni se hicieron commits; cambios listos en el workspace.
+
+### Deuda conocida
+
+- QA visual/táctil real en Samsung Galaxy S24 (360×780 / 412×915) para validar tooltips, leyenda compacta y targets de los filtros de estadísticas.
+- El chunk principal de Vite supera el aviso de 500 kB por import estático de vistas; no se particionó para no adelantar optimizaciones de Fase 8.
+- Fases pendientes del roadmap: Fase 6 (Historial y backup JSON/CSV), Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel) y Fase 9/10 opcionales.
