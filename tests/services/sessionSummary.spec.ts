@@ -164,4 +164,55 @@ describe('sessionSummary service', () => {
     expect(after!.newPRs.some((pr) => pr.kind === 'e1rm')).toBe(true)
     expect(after!.newPRs.some((pr) => pr.kind === 'setVolume' && pr.value === 650)).toBe(true)
   })
+
+  it('mixed kg + ladrillos: tonelaje solo kg, excluye ladrillos y no infla omitidas', async () => {
+    await repositories.exercises.save(exercise({ id: 'ex-kg', name: 'Press', loadType: 'total' }))
+    await repositories.exercises.save(exercise({ id: 'ex-brick', name: 'Mancuerna bloque', loadType: 'ladrillos' }))
+    await repositories.workoutSessions.save(
+      workoutSession({ id: 'cur', date: '2026-03-10', startedAt: '2026-03-10T10:00:00.000Z', endedAt: '2026-03-10T10:30:00.000Z' }),
+    )
+    await repositories.sessionExercises.saveMany([
+      sessionExercise({ id: 'se-kg', sessionId: 'cur', exerciseId: 'ex-kg', order: 1, nameSnapshot: 'Press', loadTypeSnapshot: 'total' }),
+      sessionExercise({ id: 'se-br', sessionId: 'cur', exerciseId: 'ex-brick', order: 2, nameSnapshot: 'Mancuerna bloque', loadTypeSnapshot: 'ladrillos' }),
+    ])
+    await repositories.setLogs.saveMany([
+      setLog({ id: 's-kg', sessionExerciseId: 'se-kg', weight: 100, reps: 5, rir: 2, completed: true, setType: 'working', setNumber: 1 }),
+      setLog({ id: 's-br', sessionExerciseId: 'se-br', weight: 8, reps: 10, rir: 2, completed: true, setType: 'working', setNumber: 1 }),
+    ])
+
+    const summary = await buildSessionSummary('cur')
+    expect(summary!.totalVolume).toBe(500)
+    expect(summary!.omittedVolumeSets).toBe(0)
+    expect(summary!.hasLadrillosSets).toBe(true)
+    expect(summary!.hasKgVolumeSets).toBe(true)
+    const text = formatSummaryShareText(summary!)
+    expect(text).toContain('Tonelaje total: 500 kg')
+    expect(text).toContain('excluye ladrillos')
+    expect(text).not.toContain('ladrillos como kg')
+  })
+
+  it('no mezcla PRs cuando el ejercicio cambió de kg a ladrillos (solo mismo loadType)', async () => {
+    await repositories.exercises.save(exercise({ id: 'ex-x', name: 'Mancuerna', loadType: 'ladrillos' }))
+    await repositories.workoutSessions.save(
+      workoutSession({ id: 'prev', date: '2026-03-01', startedAt: '2026-03-01T10:00:00.000Z', endedAt: '2026-03-01T10:30:00.000Z' }),
+    )
+    await repositories.sessionExercises.save(
+      sessionExercise({ id: 'se-prev', sessionId: 'prev', exerciseId: 'ex-x', nameSnapshot: 'Mancuerna', loadTypeSnapshot: 'total' }),
+    )
+    await repositories.setLogs.save(setLog({ id: 'p1', sessionExerciseId: 'se-prev', weight: 100, reps: 10, rir: 1, completed: true, setType: 'working', setNumber: 1 }))
+
+    await repositories.workoutSessions.save(
+      workoutSession({ id: 'cur', date: '2026-03-10', startedAt: '2026-03-10T10:00:00.000Z', endedAt: '2026-03-10T10:30:00.000Z' }),
+    )
+    await repositories.sessionExercises.save(
+      sessionExercise({ id: 'se-cur', sessionId: 'cur', exerciseId: 'ex-x', nameSnapshot: 'Mancuerna', loadTypeSnapshot: 'ladrillos' }),
+    )
+    await repositories.setLogs.save(setLog({ id: 'c1', sessionExerciseId: 'se-cur', weight: 2, reps: 10, rir: 1, completed: true, setType: 'working', setNumber: 1 }))
+
+    const summary = await buildSessionSummary('cur')
+    // PR de ladrillos no debe compararse contra 100kg total; debe ser PR válido en su unidad
+    expect(summary!.newPRs.some((pr) => pr.kind === 'weight' && pr.loadType === 'ladrillos' && pr.value === 2)).toBe(true)
+    expect(summary!.newPRs.some((pr) => pr.kind === 'e1rm')).toBe(false)
+    expect(summary!.newPRs.some((pr) => pr.kind === 'setVolume')).toBe(false)
+  })
 })

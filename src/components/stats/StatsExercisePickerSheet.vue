@@ -16,6 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const query = ref('')
+const searchInputRef = ref<HTMLInputElement | null>(null)
 
 const filtered = computed(() => {
   const normalized = query.value.trim().toLowerCase()
@@ -29,6 +30,10 @@ watch(
     if (open) query.value = ''
   },
 )
+
+function onSearchSubmit() {
+  searchInputRef.value?.blur()
+}
 
 function close(): void {
   emit('update:open', false)
@@ -52,15 +57,18 @@ function formatSessionsCount(count: number): string {
     @close="close"
   >
     <div class="flex flex-col gap-3">
-      <input
-        :value="query"
-        type="search"
-        class="min-h-12 w-full rounded-xl border border-border bg-surface-raised px-3 text-base text-text placeholder:text-text-muted"
-        placeholder="Buscar ejercicio con historial"
-        aria-label="Buscar ejercicio con historial"
-        enterkeyhint="search"
-        @input="query = ($event.target as HTMLInputElement).value"
-      />
+      <form role="search" @submit.prevent="onSearchSubmit">
+        <input
+          ref="searchInputRef"
+          :value="query"
+          type="search"
+          class="min-h-12 w-full rounded-xl border border-border bg-surface-raised px-3 text-base text-text placeholder:text-text-muted"
+          placeholder="Buscar ejercicio con historial"
+          aria-label="Buscar ejercicio con historial"
+          enterkeyhint="search"
+          @input="query = ($event.target as HTMLInputElement).value"
+        />
+      </form>
 
       <div class="max-h-[55svh] overflow-y-auto">
         <p v-if="filtered.length === 0" class="px-1 py-4 text-sm text-text-muted">

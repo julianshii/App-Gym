@@ -10,6 +10,7 @@ const props = withDefaults(
     min?: number
     max?: number
     inputmode?: 'decimal' | 'numeric' | 'text'
+    integer?: boolean
   }>(),
   {
     label: '',
@@ -17,6 +18,7 @@ const props = withDefaults(
     min: Number.NEGATIVE_INFINITY,
     max: Number.POSITIVE_INFINITY,
     inputmode: 'decimal',
+    integer: false,
   },
 )
 
@@ -28,8 +30,19 @@ const inputId = useId()
 const focused = ref(false)
 const draft = ref('')
 
+function parseValue(input: string): number | null {
+  if (props.integer) {
+    const trimmed = input.trim()
+    if (!/^-?\d+$/.test(trimmed)) return null
+    const value = Number(trimmed)
+    return Number.isInteger(value) ? (Object.is(value, -0) ? 0 : value) : null
+  }
+  return parseDecimal(input)
+}
+
 function toDraft(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return ''
+  if (props.integer) return String(Math.trunc(value))
   return new Intl.NumberFormat('es-AR', {
     useGrouping: false,
     maximumFractionDigits: 2,
@@ -37,7 +50,8 @@ function toDraft(value: number | null): string {
 }
 
 function clamp(value: number): number {
-  return Math.min(props.max, Math.max(props.min, value))
+  const clamped = Math.min(props.max, Math.max(props.min, value))
+  return props.integer ? Math.trunc(clamped) : clamped
 }
 
 watch(
@@ -56,13 +70,25 @@ function onFocus(event: FocusEvent): void {
 function onInput(event: Event): void {
   if (!(event.currentTarget instanceof HTMLInputElement)) return
   draft.value = event.currentTarget.value
-  const parsed = parseDecimal(draft.value)
+  const parsed = parseValue(draft.value)
+  // integer=true: entradas como "7,5"/"7.5" no parsean y no mutan el valor.
   if (parsed !== null) emit('update:modelValue', clamp(parsed))
 }
 
 function commitDraft(): void {
-  const parsed = parseDecimal(draft.value)
-  const next = parsed === null ? null : clamp(parsed)
+  const trimmed = draft.value.trim()
+  if (trimmed === '') {
+    emit('update:modelValue', null)
+    draft.value = ''
+    return
+  }
+  const parsed = parseValue(draft.value)
+  if (parsed === null) {
+    // Entrada inválida (ej. "7,5" en modo entero): no mutar silenciosamente; restaurar valor actual.
+    draft.value = toDraft(props.modelValue)
+    return
+  }
+  const next = clamp(parsed)
   emit('update:modelValue', next)
   draft.value = toDraft(next)
 }
@@ -73,8 +99,9 @@ function onBlur(): void {
 }
 
 function stepBy(direction: 1 | -1): void {
-  const current = parseDecimal(draft.value) ?? props.modelValue ?? 0
-  const next = clamp(roundToStep(current + direction * props.step, props.step))
+  const current = parseValue(draft.value) ?? props.modelValue ?? 0
+  const step = props.integer ? Math.max(1, Math.round(Math.abs(props.step))) : props.step
+  const next = clamp(roundToStep(current + direction * step, step))
   draft.value = toDraft(next)
   emit('update:modelValue', next)
 }

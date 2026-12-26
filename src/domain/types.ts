@@ -2,7 +2,7 @@ export type CalendarDate = string
 
 export type IsoTimestamp = string
 
-export type LoadType = 'total' | 'por_mancuerna' | 'peso_corporal_mas_lastre'
+export type LoadType = 'total' | 'por_mancuerna' | 'peso_corporal_mas_lastre' | 'ladrillos'
 
 export type SetType = 'warmup' | 'working' | 'drop'
 

@@ -17,6 +17,7 @@ export interface SessionVolumeResult {
  * `por_mancuerna` usa `weight * reps * 2` (dos mancuernas).
  * `peso_corporal_mas_lastre` usa `effectiveLoad * reps`, con `effectiveLoad = peso corporal + lastre`;
  * sin peso corporal, con datos faltantes o con carga efectiva <= 0 devuelve null (nunca 0 ni negativo).
+ * `ladrillos` no es kg: siempre devuelve null (no sumar como tonelaje).
  * Los calentamientos y las series no completadas también devuelven null.
  */
 export function setVolume(
@@ -36,8 +37,9 @@ export function setVolume(
 
 /**
  * Suma el tonelaje de las series efectivas completadas. `omittedSets` cuenta solo
- * las series efectivas completadas cuyo volumen no se pudo calcular (por ejemplo,
- * falta de peso corporal); calentamientos y series incompletas no se cuentan.
+ * series kg calculables cuyo volumen no se pudo calcular (ej. falta peso corporal o carga <= 0).
+ * Las series en `ladrillos` no son kg: no suman ni se cuentan como omitidas.
+ * Calentamientos y series incompletas no se cuentan.
  */
 export function sessionVolume(sets: readonly VolumeSetInput[]): SessionVolumeResult {
   let total = 0
@@ -48,11 +50,15 @@ export function sessionVolume(sets: readonly VolumeSetInput[]): SessionVolumeRes
     if (!set.completed || set.setType === 'warmup') continue
 
     const volume = setVolume(set, input.loadType, input.bodyWeightKg ?? null)
-    if (volume === null) {
-      omittedSets += 1
-    } else {
+    if (volume !== null) {
       total += volume
+      continue
     }
+
+    // Ladrillos no son kg: no suman ni se cuentan como omitidas.
+    if (input.loadType === 'ladrillos') continue
+
+    omittedSets += 1
   }
 
   return { total, omittedSets }

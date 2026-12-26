@@ -166,8 +166,10 @@ function toggleCompleted(): void {
       <NumberStepper
         :model-value="set.weight"
         :label="LOAD_TYPE_LABELS[loadType]"
-        :step="increment"
-        inputmode="decimal"
+        :step="loadType === 'ladrillos' ? 1 : increment"
+        :min="loadType === 'ladrillos' ? 0 : undefined"
+        :integer="loadType === 'ladrillos'"
+        :inputmode="loadType === 'ladrillos' ? 'numeric' : 'decimal'"
         @update:model-value="patchWeight"
       />
       <NumberStepper

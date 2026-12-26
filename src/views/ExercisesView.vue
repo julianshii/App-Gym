@@ -16,6 +16,11 @@ const confirmOpen = ref(false)
 const pendingDelete = ref<Exercise | null>(null)
 const deleting = ref(false)
 const feedback = ref<string | null>(null)
+const searchInputRef = ref<HTMLInputElement | null>(null)
+
+function onSearchSubmit() {
+  searchInputRef.value?.blur()
+}
 
 const muscleOptions = [{ value: 'all', label: 'Todos' }, ...MUSCLE_GROUPS.map((m) => ({ value: m, label: MUSCLE_GROUP_LABELS[m] }))]
 
@@ -72,14 +77,18 @@ const deleteMessage = computed(() => {
     </PageHeader>
 
     <div class="flex flex-col gap-3">
-      <input
-        :value="store.search"
-        type="search"
-        class="min-h-12 rounded-xl border border-border bg-surface px-3 text-base text-text"
-        placeholder="Buscar por nombre"
-        aria-label="Buscar ejercicio por nombre"
-        @input="store.search = ($event.target as HTMLInputElement).value"
-      />
+      <form role="search" @submit.prevent="onSearchSubmit">
+        <input
+          ref="searchInputRef"
+          :value="store.search"
+          type="search"
+          enterkeyhint="search"
+          class="min-h-12 w-full rounded-xl border border-border bg-surface px-3 text-base text-text"
+          placeholder="Buscar por nombre"
+          aria-label="Buscar ejercicio por nombre"
+          @input="store.search = ($event.target as HTMLInputElement).value"
+        />
+      </form>
       <label class="flex flex-col gap-2">
         <span class="text-sm text-text-muted">Grupo muscular</span>
         <select
@@ -130,7 +139,7 @@ const deleteMessage = computed(() => {
               {{ MUSCLE_GROUP_LABELS[exercise.primaryMuscle] }} · {{ EQUIPMENT_LABELS[exercise.equipment] }}
             </p>
             <p class="mt-1 text-xs text-text-muted">
-              {{ LOAD_TYPE_LABELS[exercise.loadType] }} · +{{ formatNumber(exercise.incrementKg) }} kg · {{ exercise.restSec }} s
+              {{ LOAD_TYPE_LABELS[exercise.loadType] }} · +{{ formatNumber(exercise.incrementKg) }} {{ exercise.loadType === 'ladrillos' ? (exercise.incrementKg === 1 ? 'ladrillo' : 'ladrillos') : 'kg' }} · {{ exercise.restSec }} s
             </p>
           </div>
         </div>

@@ -37,6 +37,9 @@ export function compareSets(
 ): ComparisonResult {
   if (!hasLoadData(current) || !hasLoadData(previous)) return 'neutral'
 
+  // Ladrillos: unidad propia (no kg). Compara cantidad+reps; nunca contra otros load types.
+  if (loadType === 'ladrillos') return compareAssistance(current, previous)
+
   const currentLoad = effectiveLoad(loadType, current.weight, bodyWeightKg)
   const previousLoad = effectiveLoad(loadType, previous.weight, bodyWeightKg)
   const needsAssistanceComparison =

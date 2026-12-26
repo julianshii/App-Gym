@@ -317,6 +317,43 @@ describe('backup service', () => {
     await targetDatabase.delete()
   })
 
+
+  it('acepta backup v1 con loadType ladrillos y mantiene schemaVersion 1', () => {
+    const backup = emptyBackup()
+    backup.tables.exercises.push({
+      id: '11111111-1111-4111-8111-111111111111',
+      createdAt: '2026-03-01T00:00:00.000Z',
+      updatedAt: '2026-03-01T00:00:00.000Z',
+      name: 'Mancuerna en bloque',
+      primaryMuscle: 'hombros',
+      secondaryMuscles: [],
+      equipment: 'mancuernas',
+      loadType: 'ladrillos',
+      incrementKg: 1,
+      restSec: 90,
+      notes: '',
+      archived: false,
+      isSample: false,
+    })
+    const result = parseBackupJson(JSON.stringify(backup))
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.data.schemaVersion).toBe(1)
+      expect(result.data.tables.exercises[0]?.loadType).toBe('ladrillos')
+    }
+  })
+
+  it('CSV incluye tipo_carga y no pone tonelaje kg para ladrillos', async () => {
+    await repositories.exercises.save(exercise({ id: 'e1', name: 'Bloque', loadType: 'ladrillos', incrementKg: 1 }))
+    await repositories.workoutSessions.save(workoutSession({ id: 's1', date: '2026-03-10', dayNameSnapshot: 'Push', status: 'completed' }))
+    await repositories.sessionExercises.save(sessionExercise({ id: 'se1', sessionId: 's1', exerciseId: 'e1', nameSnapshot: 'Bloque', loadTypeSnapshot: 'ladrillos', incrementSnapshot: 1 }))
+    await repositories.setLogs.save(setLog({ id: 'l1', sessionExerciseId: 'se1', weight: 8, reps: 10, rir: 2, completed: true, setType: 'working', setNumber: 1 }))
+    const csv = await buildSessionsCsv({ repos: repositories })
+    expect(csv.startsWith('\uFEFFfecha;sesión;ejercicio;tipo_carga;')).toBe(true)
+    expect(csv).toContain(';ladrillos;')
+    const line = csv.trim().split('\r\n').at(-1) ?? ''
+    expect(line.endsWith(';')).toBe(true)
+  })
   it('exports CSV with BOM, CRLF, semicolons, comma decimals, RFC 4180 escaping and tonelaje', async () => {
     await repositories.exercises.save(
       exercise({ id: generateId(), name: 'Press "inclinado"; mancuernas' }),
@@ -370,7 +407,7 @@ describe('backup service', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true)
     expect(csv).toContain('\r\n')
     expect(csv.slice(1).split('\r\n')[0]).toBe(
-      'fecha;sesión;ejercicio;tipo de serie;número;peso;reps;RIR;completada;tonelaje',
+      'fecha;sesión;ejercicio;tipo_carga;tipo de serie;número;peso;reps;RIR;completada;tonelaje',
     )
     expect(csv).toContain('"Pecho;\n""día"" A"')
     expect(csv).toContain('"Press ""inclinado""; mancuernas"')

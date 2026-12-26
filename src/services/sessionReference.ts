@@ -1,7 +1,7 @@
 import { repositories as defaultRepositories, type Repositories } from '@/data'
 import { compareSets } from '@/domain/compare'
 import { nearestBodyWeight } from '@/domain/bodyWeight'
-import { LOAD_TYPE_LABELS } from '@/domain/labels'
+import { LOAD_TYPE_LABELS, formatLoadUnit } from '@/domain/labels'
 import { formatNumber } from '@/domain/numbers'
 import type { CalendarDate, ComparisonResult, LoadType, SetLog, SetType } from '@/domain/types'
 import { isUsefulSet } from '@/services/sessions'
@@ -75,12 +75,14 @@ export function formatSetReferenceText(
   loadTypeChanged = false,
 ): string {
   const isBodyWeight = referenceLoadType === 'peso_corporal_mas_lastre'
-  const weightText =
-    set.weight === null
-      ? isBodyWeight
-        ? 'PC'
-        : '—'
-      : `${formatNumber(set.weight)} kg`
+  let weightText = '—'
+  if (set.weight === null) {
+    weightText = isBodyWeight ? 'PC' : '—'
+  } else if (referenceLoadType === 'ladrillos') {
+    weightText = `${formatNumber(set.weight)} ${formatLoadUnit('ladrillos', set.weight)}`
+  } else {
+    weightText = `${formatNumber(set.weight)} kg`
+  }
   const repsText = set.reps === null ? '—' : formatNumber(set.reps)
   const rirText = set.rir === null ? '—' : formatNumber(set.rir)
   const text = `${weightText} × ${repsText} @ RIR ${rirText}`

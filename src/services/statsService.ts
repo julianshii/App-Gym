@@ -356,11 +356,13 @@ export async function loadExerciseStats(
         if (set.isSample) hasSampleData = true
         if (entry.nearestBw?.log.isSample) hasSampleData = true
 
-        const load = effectiveLoad(activeLoadType, set.weight, bwKg)
-        if (load === null) {
-          prsOmittedMissingBw = true
-        } else if (load <= 0) {
-          prsOmittedNonPositiveLoad = true
+        if (activeLoadType !== 'ladrillos') {
+          const load = effectiveLoad(activeLoadType, set.weight, bwKg)
+          if (load === null) {
+            prsOmittedMissingBw = true
+          } else if (load <= 0) {
+            prsOmittedNonPositiveLoad = true
+          }
         }
 
         prInputs.push({
@@ -421,6 +423,8 @@ export async function loadExerciseStats(
           loadType: activeLoadType,
           bodyWeightKg: bwKg,
         })
+
+        if (activeLoadType === 'ladrillos') continue
 
         const load = effectiveLoad(activeLoadType, set.weight, bwKg)
         if (load === null) {

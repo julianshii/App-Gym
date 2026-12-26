@@ -42,7 +42,8 @@ const ENTITY_BASE = {
 
 const MuscleGroupSchema = z.enum(MUSCLE_GROUP_VALUES)
 const EquipmentSchema = z.enum(['barra', 'mancuernas', 'polea', 'máquina', 'peso corporal'])
-const LoadTypeSchema = z.enum(['total', 'por_mancuerna', 'peso_corporal_mas_lastre'])
+// schemaVersion se mantiene en 1: 'ladrillos' es agregado compatible (backups v1 previos no lo traen).
+const LoadTypeSchema = z.enum(['total', 'por_mancuerna', 'peso_corporal_mas_lastre', 'ladrillos'])
 const SetTypeSchema = z.enum(['warmup', 'working', 'drop'])
 const SessionStatusSchema = z.enum(['in_progress', 'completed'])
 const RangeKeySchema = z.enum(['1M', '3M', '6M', '1A', 'all'])
@@ -462,6 +463,7 @@ const CSV_HEADER = [
   'fecha',
   'sesión',
   'ejercicio',
+  'tipo_carga',
   'tipo de serie',
   'número',
   'peso',
@@ -510,6 +512,7 @@ export async function buildSessionsCsv(options: { repos?: Repositories } = {}): 
             session.date,
             session.dayNameSnapshot,
             exercise.nameSnapshot,
+            exercise.loadTypeSnapshot,
             SET_TYPE_LABELS[set.setType],
             String(set.setNumber),
             set.weight === null ? '' : csvNumber(set.weight),

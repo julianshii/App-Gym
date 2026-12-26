@@ -7,7 +7,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import NumberStepper from '@/components/ui/NumberStepper.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import { localDateISO } from '@/domain/dates'
-import { SET_TYPE_LABELS } from '@/domain/labels'
+import { LOAD_TYPE_LABELS, SET_TYPE_LABELS, formatLoadUnit } from '@/domain/labels'
 import type { SetType } from '@/domain/types'
 import { renumberSets } from '@/domain/volume'
 import {
@@ -181,7 +181,10 @@ onMounted(() => {
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
             <h2 class="truncate text-base font-semibold text-text">{{ exercise.nameSnapshot }}</h2>
-            <p class="mt-1 text-xs text-text-muted">Descanso {{ exercise.restSecSnapshot }} s · incremento {{ exercise.incrementSnapshot }} kg</p>
+            <p class="mt-1 text-xs text-text-muted">
+              Descanso {{ exercise.restSecSnapshot }} s · incremento {{ exercise.incrementSnapshot }}
+              {{ formatLoadUnit(exercise.loadTypeSnapshot, exercise.incrementSnapshot) }}
+            </p>
           </div>
           <BaseButton variant="secondary" size="sm" class="text-danger" @click="removeExercise(exerciseIndex)">
             Quitar
@@ -211,13 +214,15 @@ onMounted(() => {
           <div class="grid grid-cols-1 gap-3">
             <NumberStepper
               v-model="set.weight"
-              label="Peso (kg)"
-              :step="exercise.incrementSnapshot || 1"
-              inputmode="decimal"
+              :label="LOAD_TYPE_LABELS[exercise.loadTypeSnapshot]"
+              :step="exercise.loadTypeSnapshot === 'ladrillos' ? 1 : (exercise.incrementSnapshot || 1)"
+              :min="exercise.loadTypeSnapshot === 'ladrillos' ? 0 : undefined"
+              :integer="exercise.loadTypeSnapshot === 'ladrillos'"
+              :inputmode="exercise.loadTypeSnapshot === 'ladrillos' ? 'numeric' : 'decimal'"
             />
             <div class="grid grid-cols-2 gap-3">
-              <NumberStepper v-model="set.reps" label="Reps" :step="1" inputmode="numeric" />
-              <NumberStepper v-model="set.rir" label="RIR" :step="1" inputmode="numeric" />
+              <NumberStepper v-model="set.reps" label="Reps" :step="1" :min="0" :integer="true" inputmode="numeric" />
+              <NumberStepper v-model="set.rir" label="RIR" :step="1" :min="0" :integer="true" inputmode="numeric" />
             </div>
           </div>
         </div>

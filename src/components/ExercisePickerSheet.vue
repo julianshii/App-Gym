@@ -14,6 +14,7 @@ const store = useExercisesStore()
 const query = ref('')
 const creating = ref(false)
 const saving = ref(false)
+const searchInputRef = ref<HTMLInputElement | null>(null)
 const form = ref<ExerciseInput>({
   name: '',
   primaryMuscle: 'pecho',
@@ -30,6 +31,10 @@ const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
   return store.items.filter((e) => !e.archived && (!q || e.name.toLowerCase().includes(q)))
 })
+
+function onSearchSubmit() {
+  searchInputRef.value?.blur()
+}
 
 watch(() => props.open, async (open) => {
   if (open) {
@@ -75,14 +80,18 @@ async function saveNew() {
 <template>
   <BottomSheet :open="open" title="Elegir ejercicio" @update:open="emit('update:open', $event)" @close="close">
     <div v-if="!creating" class="flex flex-col gap-3">
-      <input
-        :value="query"
-        type="search"
-        class="min-h-12 rounded-xl border border-border bg-surface px-3 text-base text-text"
-        placeholder="Buscar ejercicio"
-        aria-label="Buscar ejercicio"
-        @input="query = ($event.target as HTMLInputElement).value"
-      />
+      <form role="search" @submit.prevent="onSearchSubmit">
+        <input
+          ref="searchInputRef"
+          :value="query"
+          type="search"
+          enterkeyhint="search"
+          class="min-h-12 w-full rounded-xl border border-border bg-surface px-3 text-base text-text"
+          placeholder="Buscar ejercicio"
+          aria-label="Buscar ejercicio"
+          @input="query = ($event.target as HTMLInputElement).value"
+        />
+      </form>
       <BaseButton variant="secondary" block @click="startCreate">Crear ejercicio nuevo</BaseButton>
 
       <div class="max-h-[50svh] overflow-y-auto">

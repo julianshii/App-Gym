@@ -20,6 +20,7 @@ const deleteOpen = ref(false)
 const pendingDelete = ref<RoutineSummary | null>(null)
 const deleting = ref(false)
 const feedback = ref<string | null>(null)
+const savedBanner = ref<string | null>(null)
 
 const tabOptions: { value: string; label: string }[] = [
   { value: 'routines', label: 'Rutinas' },
@@ -35,6 +36,17 @@ watch(
   () => route.query.tab,
   (value) => {
     tab.value = value === 'exercises' ? 'exercises' : 'routines'
+  },
+  { immediate: true },
+)
+
+watch(
+  () => route.query.guardada,
+  (value) => {
+    if (value === '1') {
+      savedBanner.value = 'Rutina guardada.'
+      void router.replace({ path: route.path, query: tab.value === 'exercises' ? { tab: 'exercises' } : {} })
+    }
   },
   { immediate: true },
 )
@@ -107,6 +119,7 @@ function countLabel(summary: RoutineSummary): string {
         <BaseButton @click="openNewRoutine">Nueva rutina</BaseButton>
       </div>
 
+      <p v-if="savedBanner" class="rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">{{ savedBanner }}</p>
       <p v-if="feedback" class="rounded-xl border border-border bg-surface-raised px-4 py-3 text-sm text-text-muted">{{ feedback }}</p>
       <p v-if="store.error" class="text-sm text-danger">{{ store.error }}</p>
       <p v-if="store.loading" class="text-sm text-text-muted">Cargando rutinas...</p>

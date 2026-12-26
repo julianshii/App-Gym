@@ -128,7 +128,7 @@ function fieldError(itemId: string, field: string): string | undefined {
 }
 
 async function save() {
-  if (!draft.value) return
+  if (!draft.value || saving.value) return
   saving.value = true
   errors.value = {}
   const result = validateRoutineDraft(draft.value)
@@ -149,7 +149,8 @@ async function save() {
     const savedId = await saveRoutineDraft(draft.value)
     allowLeave.value = true
     store.markDraftDirty(false)
-    await router.replace(`/rutinas/${savedId}/editar`)
+    await store.load()
+    await router.replace({ path: `/rutinas/${savedId}/editar`, query: { diaGuardado: '1' } })
   } catch (error) {
     errors.value.general = error instanceof Error ? error.message : 'No se pudo guardar el día.'
   } finally {

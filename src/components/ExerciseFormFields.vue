@@ -15,11 +15,33 @@ const props = defineProps<{
 
 const emit = defineEmits<{ 'update:modelValue': [value: ExerciseInput] }>()
 
-const incrementChips = [1.25, 2.5, 5]
+const incrementChips = computed(() =>
+  props.modelValue.loadType === 'ladrillos' ? [1, 2, 5] : [1.25, 2.5, 5],
+)
 const restChips = [60, 90, 120, 180]
+const isLadrillos = computed(() => props.modelValue.loadType === 'ladrillos')
 
 function update<K extends keyof ExerciseInput>(key: K, value: ExerciseInput[K]) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
+}
+
+function onLoadTypeChange(value: string) {
+  if (props.disabled) return
+  const loadType = value as ExerciseInput['loadType']
+  if (loadType === 'ladrillos') {
+    const trimmed = props.modelValue.incrementKg.trim()
+    // incrementKg almacena ladrillos enteros cuando loadType === 'ladrillos' (sin migrar DB).
+    const normalized = /^\d+$/.test(trimmed) && Number(trimmed) >= 1 ? String(Number(trimmed)) : '1'
+    emit('update:modelValue', { ...props.modelValue, loadType, incrementKg: normalized })
+    return
+  }
+  const current = props.modelValue.incrementKg.trim()
+  const wasLadrillos = props.modelValue.loadType === 'ladrillos'
+  emit('update:modelValue', {
+    ...props.modelValue,
+    loadType,
+    incrementKg: wasLadrillos && /^\d+$/.test(current) ? '2,5' : props.modelValue.incrementKg,
+  })
 }
 
 function toggleSecondary(muscle: MuscleGroup) {
@@ -124,7 +146,7 @@ const incrementPreview = computed(() => {
             type="radio"
             name="loadType"
             class="mt-1"
-            @change="update('loadType', lt)"
+            @change="onLoadTypeChange(lt)"
           />
           <span class="min-w-0">
             <span class="block text-sm font-medium text-text">{{ LOAD_TYPE_LABELS[lt] }}</span>
@@ -136,15 +158,15 @@ const incrementPreview = computed(() => {
 
     <div class="flex flex-col gap-2">
       <label class="flex flex-col gap-2">
-        <span class="text-sm font-medium text-text">Incremento mínimo (kg)</span>
+        <span class="text-sm font-medium text-text">{{ isLadrillos ? 'Incremento (ladrillos)' : 'Incremento mínimo (kg)' }}</span>
         <input
           :value="modelValue.incrementKg"
           :disabled="disabled"
           type="text"
-          inputmode="decimal"
+          :inputmode="isLadrillos ? 'numeric' : 'decimal'"
           autocomplete="off"
           class="min-h-12 rounded-xl border border-border bg-surface px-3 text-base text-text disabled:opacity-60"
-          placeholder="2,5"
+          :placeholder="isLadrillos ? '1' : '2,5'"
           @input="update('incrementKg', ($event.target as HTMLInputElement).value)"
         />
       </label>
@@ -154,12 +176,14 @@ const incrementPreview = computed(() => {
           :key="chip"
           variant="secondary"
           :disabled="disabled"
-          @click="update('incrementKg', formatNumber(chip))"
+          @click="update('incrementKg', isLadrillos ? String(chip) : formatNumber(chip))"
         >
-          {{ formatNumber(chip) }}
+          {{ isLadrillos ? chip : formatNumber(chip) }}
         </BaseButton>
       </div>
-      <p v-if="incrementPreview" class="text-xs text-text-muted">Valor: {{ incrementPreview }} kg</p>
+      <p v-if="incrementPreview" class="text-xs text-text-muted">
+        Valor: {{ incrementPreview }} {{ isLadrillos ? (Number(incrementPreview.replace(',', '.')) === 1 ? 'ladrillo' : 'ladrillos') : 'kg' }}
+      </p>
       <span v-if="errors.incrementKg" class="text-sm text-danger">{{ errors.incrementKg }}</span>
     </div>
 

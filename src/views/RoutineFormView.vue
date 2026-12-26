@@ -31,6 +31,7 @@ const discardOpen = ref(false)
 const pendingNav = ref<null | (() => void)>(null)
 const allowLeave = ref(false)
 const deleteDayId = ref<string | null>(null)
+const savedBanner = ref<string | null>(null)
 
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : null))
 const isNew = computed(() => !id.value)
@@ -44,6 +45,10 @@ function snapshot(value: RoutineDraft): string {
 async function load() {
   loading.value = true
   errors.value = {}
+  if (route.query.diaGuardado === '1') {
+    savedBanner.value = 'Día guardado.'
+    void router.replace({ path: route.path, query: {} })
+  }
   try {
     const existing = store.activeDraft
     if (!id.value) {
@@ -131,8 +136,10 @@ function openDay(dayId: string) {
 }
 
 async function save() {
+  if (saving.value) return
   saving.value = true
   errors.value = {}
+  savedBanner.value = null
   const result = validateRoutineDraft(draft.value)
   if (!result.valid) {
     if (result.errors.name) errors.value.name = result.errors.name
@@ -145,12 +152,11 @@ async function save() {
     return
   }
   try {
-    const savedId = await saveRoutineDraft(draft.value)
+    await saveRoutineDraft(draft.value)
     allowLeave.value = true
     store.markDraftDirty(false)
-    await router.replace(`/rutinas/${savedId}/editar`)
-    draft.value.id = savedId
-    initial.value = snapshot(draft.value)
+    await store.load()
+    await router.replace({ path: '/rutinas', query: { guardada: '1' } })
   } catch (error) {
     errors.value.general = error instanceof Error ? error.message : 'No se pudo guardar la rutina.'
   } finally {
@@ -209,6 +215,7 @@ const pendingDeleteDay = computed(() => draft.value.days.find((d) => d.id === de
 
     <p v-if="loading" class="text-sm text-text-muted">Cargando...</p>
     <form v-else class="flex flex-col gap-5" @submit.prevent="save">
+      <p v-if="savedBanner" class="rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">{{ savedBanner }}</p>
       <p v-if="errors.general" class="text-sm text-danger">{{ errors.general }}</p>
       <label class="flex flex-col gap-2">
         <span class="text-sm font-medium text-text">Nombre de la rutina *</span>
@@ -216,7 +223,7 @@ const pendingDeleteDay = computed(() => draft.value.days.find((d) => d.id === de
           v-model="draft.name"
           type="text"
           class="min-h-12 rounded-xl border border-border bg-surface px-3 text-base text-text"
-          placeholder="Ej.: Tirón / Empuje / Piernas"
+          placeholder="Ej.: Torso / Pierna"
           @input="markDirty"
         />
         <span v-if="errors.name" class="text-sm text-danger">{{ errors.name }}</span>
@@ -241,6 +248,7 @@ const pendingDeleteDay = computed(() => draft.value.days.find((d) => d.id === de
               v-model="day.name"
               type="text"
               class="min-h-12 rounded-xl border border-border bg-surface-raised px-3 text-base text-text"
+              placeholder="Ej.: Push / Pull / Piernas"
               @input="markDirty"
             />
             <span v-if="errors[`day:${day.id}`]" class="text-sm text-danger">{{ errors[`day:${day.id}`] }}</span>

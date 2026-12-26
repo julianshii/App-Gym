@@ -31,31 +31,45 @@ const hasMoreRepsRows = computed(
   () => props.prs.maxRepsAtWeight.length > MAX_VISIBLE_REPS_ROWS,
 )
 
-const summaryRows = computed(() => [
-  {
-    key: 'weight',
-    label:
-      props.loadType === 'peso_corporal_mas_lastre'
-        ? 'Mayor peso / menor asistencia'
-        : getPrKindLabel('weight'),
-    item: props.prs.weight,
-    valueText: props.prs.weight
-      ? `${formatNumber(props.prs.weight.weight ?? props.prs.weight.value)} kg`
-      : null,
-  },
-  {
-    key: 'e1rm',
-    label: `${getPrKindLabel('e1rm')} (${e1rmModeLabel.value})`,
-    item: props.prs.e1rm,
-    valueText: props.prs.e1rm ? formatPrValue(props.prs.e1rm) : null,
-  },
-  {
-    key: 'setVolume',
-    label: getPrKindLabel('setVolume'),
-    item: props.prs.setVolume,
-    valueText: props.prs.setVolume ? formatPrValue(props.prs.setVolume) : null,
-  },
-])
+const isLadrillos = computed(() => props.loadType === 'ladrillos')
+
+function weightText(value: number): string {
+  if (props.loadType === 'ladrillos') return `${formatNumber(value)} ${Math.abs(value) === 1 ? 'ladrillo' : 'ladrillos'}`
+  return `${formatNumber(value)} kg`
+}
+
+const summaryRows = computed(() => {
+  const rows = [
+    {
+      key: 'weight',
+      label:
+        props.loadType === 'peso_corporal_mas_lastre'
+          ? 'Mayor peso / menor asistencia'
+          : props.loadType === 'ladrillos'
+            ? 'Mayor carga'
+            : getPrKindLabel('weight'),
+      item: props.prs.weight,
+      valueText: props.prs.weight
+        ? weightText(props.prs.weight.weight ?? props.prs.weight.value)
+        : null,
+    },
+  ]
+  if (!isLadrillos.value) {
+    rows.push({
+      key: 'e1rm',
+      label: `${getPrKindLabel('e1rm')} (${e1rmModeLabel.value})`,
+      item: props.prs.e1rm,
+      valueText: props.prs.e1rm ? formatPrValue(props.prs.e1rm, props.loadType) : null,
+    })
+    rows.push({
+      key: 'setVolume',
+      label: getPrKindLabel('setVolume'),
+      item: props.prs.setVolume,
+      valueText: props.prs.setVolume ? formatPrValue(props.prs.setVolume, props.loadType) : null,
+    })
+  }
+  return rows
+})
 </script>
 
 <template>
@@ -109,7 +123,7 @@ const summaryRows = computed(() => [
     </p>
 
     <div class="flex flex-col gap-2 border-t border-border pt-3">
-      <h3 class="text-sm font-semibold text-text">Mejores reps por peso</h3>
+      <h3 class="text-sm font-semibold text-text">{{ isLadrillos ? 'Mejores reps por carga' : 'Mejores reps por peso' }}</h3>
 
       <p v-if="prs.maxRepsAtWeight.length === 0" class="text-xs text-text-muted">
         Sin registros todavía.
@@ -123,7 +137,7 @@ const summaryRows = computed(() => [
         >
           <div class="min-w-0">
             <p class="text-sm font-semibold tabular-nums text-text">
-              {{ item.weight === null ? '—' : `${formatNumber(item.weight)} kg` }}
+              {{ item.weight === null ? '—' : weightText(item.weight) }}
             </p>
             <p class="text-[11px] text-text-muted">
               {{ formatCalendarDate(item.date) }}

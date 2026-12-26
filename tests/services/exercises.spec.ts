@@ -46,6 +46,20 @@ describe('servicio de ejercicios', () => {
     await expect(createExercise(input({ restSec: '1,5' }), repos)).rejects.toBeInstanceOf(ExerciseValidationError)
   })
 
+  it('normaliza incremento de ladrillos a entero >=1 y rechaza decimales', async () => {
+    const created = await createExercise(input({ name: 'Press ladrillos', loadType: 'ladrillos', incrementKg: '2' }), repos)
+    expect(created.loadType).toBe('ladrillos')
+    expect(created.incrementKg).toBe(2)
+
+    await expect(
+      createExercise(input({ name: 'Press ladrillos mal', loadType: 'ladrillos', incrementKg: '1,5' }), repos),
+    ).rejects.toBeInstanceOf(ExerciseValidationError)
+
+    await expect(
+      createExercise(input({ name: 'Press ladrillos cero', loadType: 'ladrillos', incrementKg: '0' }), repos),
+    ).rejects.toBeInstanceOf(ExerciseValidationError)
+  })
+
   it('normaliza secundarios quitando primario y duplicados', async () => {
     const created = await createExercise(
       input({ name: 'Press', secondaryMuscles: ['pecho', 'triceps', 'triceps', 'hombros'] }),

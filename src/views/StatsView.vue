@@ -177,6 +177,8 @@ const selectedVolumeMeta = computed(() => {
   return volumeMetaByDate.value.get(selectedPoint.value?.date ?? '') ?? null
 })
 
+const isLadrillos = computed(() => stats.value?.loadType === 'ladrillos')
+
 function formatE1rmTick(value: number): string {
   return `${formatNumber(Number(value.toFixed(1)))} kg`
 }
@@ -441,7 +443,7 @@ onMounted(() => {
         </div>
 
         <div
-          v-if="stats.omittedMissingBwSets > 0"
+          v-if="stats.omittedMissingBwSets > 0 && !isLadrillos"
           class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning"
         >
           <span>
@@ -467,14 +469,14 @@ onMounted(() => {
         </div>
 
         <p
-          v-if="stats.omittedNonPositiveSets > 0"
+          v-if="stats.omittedNonPositiveSets > 0 && !isLadrillos"
           class="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-warning"
         >
           Se omitieron {{ stats.omittedNonPositiveSets }} serie{{ stats.omittedNonPositiveSets === 1 ? '' : 's' }}
           con carga efectiva ≤ 0 kg.
         </p>
 
-        <section class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+        <section v-if="!isLadrillos" class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-base font-semibold text-text">Fuerza relativa</h2>
             <span class="text-xs text-text-muted">e1RM {{ e1rmModeLabel }} / peso corporal</span>
@@ -522,7 +524,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <section class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+        <section v-if="!isLadrillos" class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-base font-semibold text-text">e1RM por sesión</h2>
             <span class="text-xs text-text-muted">{{ e1rmModeLabel }} · {{ LOAD_TYPE_SHORT_LABELS[stats.loadType] }}</span>
@@ -579,7 +581,7 @@ onMounted(() => {
           </template>
         </section>
 
-        <section class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+        <section v-if="!isLadrillos" class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
           <div class="flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-base font-semibold text-text">Tonelaje por sesión</h2>
             <span class="text-xs text-text-muted">{{ LOAD_TYPE_SHORT_LABELS[stats.loadType] }}</span>
@@ -627,6 +629,10 @@ onMounted(() => {
             </p>
           </div>
         </section>
+
+        <p v-if="isLadrillos" class="rounded-xl border border-border bg-surface-raised px-4 py-3 text-xs text-text-muted">
+          Ejercicio por ladrillos: se registra progreso por carga (ladrillos) y reps. e1RM, tonelaje y fuerza relativa no aplican.
+        </p>
 
         <PrCard
           :prs="stats.prs"

@@ -138,3 +138,10 @@ describe('sessionReference service', () => {
     expect(formatSetReferenceText(total, 'total', true)).toBe('80 kg × 10 @ RIR 2 · Carga total')
   })
 })
+
+  it('formats ladrillos reference text', () => {
+    const brick = setLog({ weight: 8, reps: 10, rir: 2 })
+    const one = setLog({ weight: 1, reps: 6, rir: null })
+    expect(formatSetReferenceText(brick, 'ladrillos')).toBe('8 ladrillos × 10 @ RIR 2')
+    expect(formatSetReferenceText(one, 'ladrillos')).toBe('1 ladrillo × 6 @ RIR —')
+  })

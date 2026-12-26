@@ -76,6 +76,13 @@ export function findPRs(sets: readonly PRSetInput[], mode: E1rmMode = 'rir'): PR
     if (set.weight === null || set.reps === null) continue
     if (!Number.isFinite(set.weight) || !Number.isFinite(set.reps) || set.reps <= 0) continue
 
+    // Ladrillos: unidad propia (no kg). Solo PR de carga (cantidad) y reps-por-carga.
+    if (input.loadType === 'ladrillos') {
+      consider(best, input, 'weight', set.weight, set.weight)
+      consider(best, input, 'maxRepsAtWeight', set.reps, set.weight)
+      continue
+    }
+
     consider(best, input, 'weight', set.weight, set.weight)
 
     const load = effectiveLoad(input.loadType, set.weight, input.bodyWeightKg)

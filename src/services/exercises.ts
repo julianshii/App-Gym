@@ -37,7 +37,14 @@ function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ')
 }
 
-function parseIncrement(value: string): number | null {
+function parseIncrement(value: string, loadType: LoadType): number | null {
+  if (loadType === 'ladrillos') {
+    const trimmed = value.trim()
+    if (!/^\d+$/.test(trimmed)) return null
+    const parsed = Number(trimmed)
+    if (!Number.isInteger(parsed) || parsed < 1) return null
+    return parsed
+  }
   const parsed = parseDecimal(value)
   if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) return null
   return parsed
@@ -69,8 +76,14 @@ export function validateExerciseInput(input: ExerciseInput): {
   const name = normalizeName(input.name)
   if (!name) errors.name = 'El nombre es obligatorio.'
 
-  const incrementKg = parseIncrement(input.incrementKg)
-  if (incrementKg === null) errors.incrementKg = 'Ingresá un incremento mayor a 0.'
+  // incrementKg almacena el incremento de carga: kg (decimal) o ladrillos enteros cuando loadType === 'ladrillos' (sin migrar DB).
+  const incrementKg = parseIncrement(input.incrementKg, input.loadType)
+  if (incrementKg === null) {
+    errors.incrementKg =
+      input.loadType === 'ladrillos'
+        ? 'Ingresá un incremento entero mayor a 0.'
+        : 'Ingresá un incremento mayor a 0.'
+  }
 
   const restSec = parseRestSec(input.restSec)
   if (restSec === null) errors.restSec = 'Ingresá un descanso en segundos (0 o más).'

@@ -29,12 +29,14 @@ export const LOAD_TYPE_LABELS: Record<LoadType, string> = {
   total: 'Carga total',
   por_mancuerna: 'Por mancuerna',
   peso_corporal_mas_lastre: 'Peso corporal + lastre',
+  ladrillos: 'Ladrillos',
 }
 
 export const LOAD_TYPE_SHORT_LABELS: Record<LoadType, string> = {
   total: 'Total',
   por_mancuerna: 'Mancuerna',
   peso_corporal_mas_lastre: 'PC + lastre',
+  ladrillos: 'Ladrillos',
 }
 
 export const SET_TYPE_LABELS: Record<SetType, string> = {
@@ -47,6 +49,22 @@ export const LOAD_TYPE_HELP: Record<LoadType, string> = {
   total: 'Cargás el peso total (barra, máquina, polea o disco).',
   por_mancuerna: 'Cargás el peso de una sola mancuerna.',
   peso_corporal_mas_lastre: 'Usá el lastre externo. Puede ser negativo en asistidas.',
+  ladrillos: 'Cargás bloques/ladrillos enteros (sin medios). Se registran como cantidad, no como kg.',
+}
+
+export function formatLoadUnit(loadType: LoadType, value: number | null): string {
+  if (loadType === 'ladrillos') {
+    if (value === null || !Number.isFinite(value)) return 'ladrillos'
+    const n = Math.abs(value)
+    return n === 1 ? 'ladrillo' : 'ladrillos'
+  }
+  return 'kg'
+}
+
+export function formatLoadValue(loadType: LoadType, value: number): string {
+  const formatted = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 }).format(value)
+  if (loadType === 'ladrillos') return `${formatted} ${formatLoadUnit(loadType, value)}`
+  return `${formatted} kg`
 }
 
 export const COMPARISON_LABELS: Record<ComparisonResult, { icon: string; text: string; classes: string }> = {

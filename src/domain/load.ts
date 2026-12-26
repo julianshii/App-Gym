@@ -21,6 +21,7 @@ export function effectiveLoad(
   bodyWeightKg: number | null,
 ): number | null {
   if (!isFiniteNumber(weight)) return null
+  if (loadType === 'ladrillos') return null
   if (loadType === 'peso_corporal_mas_lastre') {
     if (!isFiniteNumber(bodyWeightKg)) return null
     return bodyWeightKg + weight

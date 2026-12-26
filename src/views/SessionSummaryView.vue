@@ -122,7 +122,10 @@ onMounted(() => {
         <div class="col-span-2 rounded-2xl border border-border bg-surface p-4">
           <p class="text-xs text-text-muted">Tonelaje total</p>
           <p class="mt-1 text-2xl font-bold text-text">
-            {{ formatNumber(Math.round(summary.totalVolume)) }} kg
+            {{ summary.hasKgVolumeSets || !summary.hasLadrillosSets ? `${formatNumber(Math.round(summary.totalVolume))} kg` : 'No aplica (ladrillos)' }}
+          </p>
+          <p v-if="summary.hasKgVolumeSets && summary.hasLadrillosSets" class="mt-1 text-xs text-text-muted">
+            Solo series en kg; excluye series en ladrillos.
           </p>
           <p v-if="summary.hasDumbbellSets" class="mt-1 text-xs text-text-muted">
             Incluye ejercicios por mancuerna (cuenta 2 mancuernas).
@@ -148,7 +151,7 @@ onMounted(() => {
               <p class="break-words text-sm font-semibold text-text">{{ pr.exerciseName }}</p>
               <p class="text-xs text-text-muted">{{ getPrKindLabel(pr.kind) }}</p>
             </div>
-            <span class="text-sm font-semibold text-success">{{ formatPrValue(pr) }}</span>
+            <span class="text-sm font-semibold text-success">{{ formatPrValue(pr, pr.loadType) }}</span>
           </li>
         </ul>
       </section>
