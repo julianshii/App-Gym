@@ -5,6 +5,16 @@ import type { PlatformAdapter } from '@/services/platform'
 function makePlatform(keepAwakeImpl: PlatformAdapter['keepAwake'], wakeLock = true): PlatformAdapter {
   return {
     capabilities: { vibration: false, wakeLock, backgroundAlerts: false, share: false, persistStorage: false },
+    pwa: {
+      getSnapshot: () => ({ needRefresh: false, offlineReady: false, canInstall: false, isStandalone: false, online: true, appVersion: '0.0.0' }),
+      subscribe: () => () => undefined,
+      start: () => undefined,
+      install: async () => 'unavailable',
+      checkForUpdate: async () => false,
+      applyUpdate: async () => undefined,
+      dismissNeedRefresh: () => undefined,
+      dismissOfflineReady: () => undefined,
+    },
     vibrate: () => false,
     keepAwake: keepAwakeImpl,
     scheduleRestNotification: async () => false,

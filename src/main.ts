@@ -6,5 +6,6 @@ import { platform } from './services/platform'
 import './style.css'
 
 void platform.requestPersistentStorage()
+platform.pwa.start()
 
 createApp(App).use(createPinia()).use(router).mount('#app')

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import { formatDuration } from '@/composables/useSessionClock'
 import { formatCalendarDate } from '@/domain/dates'
 import { listHistorySessions, type HistorySessionSummary } from '@/services/history'
 

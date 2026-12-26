@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import PwaUpdateBanner from '@/components/ui/PwaUpdateBanner.vue'
 
 const route = useRoute()
 
@@ -40,6 +41,7 @@ const items = [
 <template>
   <div class="min-h-svh bg-bg text-text">
     <main class="mx-auto w-full max-w-md px-safe pb-28 pt-safe">
+      <PwaUpdateBanner />
       <RouterView />
     </main>
 

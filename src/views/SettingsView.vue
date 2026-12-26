@@ -8,6 +8,8 @@ import { repositories } from '@/data'
 import { diffCalendarDays, localDateISO } from '@/domain/dates'
 import { countTables, exportBackup, exportSessionsCsv, parseBackupJson, type BackupCounts, type BackupFile } from '@/services/backup'
 import { platform } from '@/services/platform'
+import { usePwa } from '@/composables/usePwa'
+import { usePwaUpdate } from '@/composables/usePwaUpdate'
 import { useBodyWeightStore } from '@/stores/bodyWeightStore'
 import { useExercisesStore } from '@/stores/exercisesStore'
 import { useRoutinesStore } from '@/stores/routinesStore'
@@ -22,9 +24,11 @@ const routinesStore = useRoutinesStore()
 const exercisesStore = useExercisesStore()
 const bodyWeightStore = useBodyWeightStore()
 const statsStore = useStatsStore()
+const pwa = usePwa()
+const { updating: appUpdating, updateError, applyUpdateSafely, clearUpdateError } = usePwaUpdate()
 
 const fileInput = ref<HTMLInputElement | null>(null)
-const busy = ref<'export-json' | 'export-csv' | 'import' | 'persist' | null>(null)
+const busy = ref<'export-json' | 'export-csv' | 'import' | 'persist' | 'check-update' | null>(null)
 const feedback = ref<string | null>(null)
 const feedbackKind = ref<'ok' | 'error'>('ok')
 const lastBackupAt = ref<string | null>(null)
@@ -35,6 +39,11 @@ const pendingHasActiveSession = ref(false)
 const importIssues = ref<string[]>([])
 
 const canPersist = computed(() => platform.capabilities.persistStorage)
+const installStateLabel = computed(() => {
+  if (pwa.snapshot.value.isStandalone) return 'Instalada en este dispositivo.'
+  if (pwa.snapshot.value.canInstall) return 'Lista para instalar en este dispositivo.'
+  return 'Se puede instalar desde el navegador.'
+})
 
 const lastBackupLabel = computed(() => {
   if (!lastBackupAt.value) return 'Nunca hiciste un backup.'
@@ -190,6 +199,35 @@ async function requestPersist() {
   }
 }
 
+async function installApp() {
+  const outcome = await pwa.install()
+  if (outcome === 'accepted') setFeedback('ok', 'Instalación iniciada.')
+  if (outcome === 'dismissed') setFeedback('error', 'Instalación cancelada.')
+}
+
+async function checkForUpdate() {
+  busy.value = 'check-update'
+  feedback.value = null
+  clearUpdateError()
+  try {
+    const checked = await pwa.checkForUpdate()
+    if (!checked) {
+      setFeedback('error', 'No se pudo comprobar actualizaciones en este momento.')
+      return
+    }
+    if (!pwa.snapshot.value.needRefresh) {
+      setFeedback('ok', 'No hay una actualización nueva disponible.')
+    }
+  } finally {
+    busy.value = null
+  }
+}
+
+async function applyUpdateFromSettings() {
+  feedback.value = null
+  await applyUpdateSafely()
+}
+
 onMounted(() => {
   loadMeta().catch(() => undefined)
 })
@@ -274,6 +312,62 @@ onMounted(() => {
       <p v-else-if="!canPersist" class="text-sm text-text-muted">
         Este navegador no expone la opción de almacenamiento persistente.
       </p>
+    </section>
+
+    <section class="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+      <div>
+        <h2 class="text-base font-semibold text-text">App</h2>
+        <p class="mt-1 text-sm text-text-muted">Versión {{ pwa.snapshot.value.appVersion }}</p>
+        <p class="mt-1 text-sm text-text-muted">{{ installStateLabel }}</p>
+      </div>
+
+      <BaseButton
+        v-if="pwa.snapshot.value.canInstall"
+        variant="secondary"
+        :disabled="busy !== null || appUpdating"
+        @click="installApp"
+      >
+        Instalar app
+      </BaseButton>
+      <p v-else-if="!pwa.snapshot.value.isStandalone" class="text-sm text-text-muted">
+        Si no aparece el botón, abrí el menú del navegador y elegí “Instalar app” o “Agregar a pantalla principal”.
+      </p>
+
+      <div class="flex flex-col gap-2">
+        <BaseButton
+          variant="secondary"
+          :loading="busy === 'check-update'"
+          :disabled="busy !== null || appUpdating"
+          @click="checkForUpdate"
+        >
+          Buscar actualización
+        </BaseButton>
+
+        <div
+          v-if="pwa.snapshot.value.needRefresh"
+          class="rounded-xl border border-border bg-surface-raised p-3"
+        >
+          <p class="text-sm text-text">Hay una actualización lista para instalar.</p>
+          <p class="mt-1 text-sm text-text-muted">
+            Si tenés una sesión en curso, se guarda antes de recargar.
+          </p>
+          <p
+            v-if="updateError"
+            class="mt-2 rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+          >
+            {{ updateError }}
+          </p>
+          <div class="mt-3">
+            <BaseButton :loading="appUpdating" :disabled="appUpdating" @click="applyUpdateFromSettings">
+              Actualizar ahora
+            </BaseButton>
+          </div>
+        </div>
+
+        <p v-if="pwa.snapshot.value.offlineReady" class="text-sm text-text-muted">
+          La app ya está lista para funcionar sin conexión.
+        </p>
+      </div>
     </section>
 
     <ConfirmSheet

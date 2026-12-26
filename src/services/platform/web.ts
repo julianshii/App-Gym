@@ -1,10 +1,12 @@
-import type { FileShareResult, KeepAwakeOptions, PlatformAdapter, PlatformCapabilities } from './types'
+import { PwaPlatform } from './pwa'
+import type { FileShareResult, KeepAwakeOptions, PlatformAdapter, PlatformCapabilities, PwaPlatformPort } from './types'
 
 function isAbortError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
 }
 
 export class WebPlatform implements PlatformAdapter {
+  readonly pwa: PwaPlatformPort = new PwaPlatform()
   private notificationTimer: ReturnType<typeof setTimeout> | null = null
 
   get capabilities(): PlatformCapabilities {

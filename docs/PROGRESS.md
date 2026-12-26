@@ -409,3 +409,42 @@ settings:              'key',
 - El chunk principal de Vite sigue >500 kB (warning preexistente).
 - QA visual/táctil real en Samsung Galaxy S24 (360×780 / 412×915) para inputs/date/file picker y sheet de importación.
 - Fases pendientes: Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel, versión en Ajustes, `registerType: 'prompt'` + `flushActiveSession()`), Fase 9/10 opcionales.
+
+## Fase 8 — PWA, offline real y deploy en Vercel (completada)
+
+### Qué se hizo
+
+- `vite.config.ts`: `base: './'`, `__APP_VERSION__` desde `package.json` (`0.1.0`), `VitePWA` con `registerType: 'prompt'`, `injectRegister: false`, `devOptions.enabled: false`, manifest (`id/start_url/scope: './'`, `name/short_name: GymTracker`, `lang: es-AR`, `display: standalone`, `orientation: portrait`, `theme/background #000000`) y workbox (`globPatterns` estáticos, `navigateFallback: index.html`, `cleanupOutdatedCaches: true`, `clientsClaim: true`).
+- Íconos PWA reales en `public/`: `favicon.svg` propio (fondo `#000000`, diseño mancuerna/GT en `#7AA2FF`/`#F5F5F7`), `pwa-64x64.png`, `pwa-192x192.png`, `pwa-512x512.png`, `maskable-icon-512x512.png` (full-bleed + safe zone), `apple-touch-icon-180x180.png`, `favicon.ico`; se eliminó `public/icons.svg` placeholder.
+- `index.html`: refs relativas (`./favicon.svg`, `./apple-touch-icon-180x180.png`) compatibles con `base: './'`; manifest/registro los inyecta/resuelve VitePWA.
+- `src/vite-env.d.ts`: tipos `vite/client` + `vite-plugin-pwa/client` y `__APP_VERSION__`.
+- `src/services/platform/pwa.ts`: `PwaPlatform` encapsula registro SW (`virtual:pwa-register` lazy), `beforeinstallprompt`/`appinstalled`, `display-mode` standalone, `navigator.onLine`, versión y `registration.update()`; expone snapshot/subscribe/install/check/apply/dismiss. Cero APIs de navegador fuera de `src/services/platform/`.
+- `src/services/platform/{types,web,index}.ts`: adapter expone `pwa` (`PwaPlatformPort`/`PwaSnapshot`).
+- `src/composables/usePwa.ts`: suscripción Vue al snapshot PWA. `src/composables/usePwaUpdate.ts`: flujo compartido de actualización segura (deshabilita acción, `flushActiveSession()` antes de `applyUpdate()`, error inline si falla y sin reload).
+- `src/components/ui/PwaUpdateBanner.vue`: banner global compacto en flujo normal (encima de `RouterView`, no fixed sobre bottom nav), muestra `needRefresh`/`offlineReady`, botones ≥48px.
+- `src/App.vue` monta banner; `src/main.ts` llama `platform.pwa.start()` al arranque.
+- `src/views/SettingsView.vue`: sección App con versión, estado instalación/standalone, instalar app (o guía manual), buscar actualización y “Actualizar ahora” con el mismo flujo seguro.
+- `vercel.json`: headers no-cache para `/sw.js`, `/workbox-(.*).js`, `/manifest.webmanifest`; immutable para `/assets/(.*)`.
+- `README.md`: guía en español (comandos, instalación Android, backup/restore, deploy Vercel, advertencia de origen/IndexedDB).
+- Tests: `tests/services/platform-pwa.spec.ts` y `tests/components/PwaUpdateBanner.spec.ts`; mocks PWA actualizados en tests de composables de plataforma.
+
+### Decisiones
+
+- `manifest.id = './'` alineado con `start_url/scope` relativos y `base: './'` (Vercel raíz, tolerante a subruta).
+- `injectRegister: false` + `registerSW` manual en plataforma para controlar prompt/update y cumplir encapsulamiento.
+- La actualización segura comparte `usePwaUpdate`: nunca llama `applyUpdate()` si `flushActiveSession()` falla.
+- `virtual:pwa-register` se importa de forma lazy dentro de `PwaPlatform.start()` para no romper tests existentes en happy-dom.
+- `skipWaiting` no se fuerza a `true`; el SW nuevo espera confirmación (`registerType: 'prompt'`).
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 35 archivos / 346 tests, `vite build`).
+- `dist/` contiene `sw.js`, `workbox-*.js`, `manifest.webmanifest` y todos los PNG/íconos referenciados por `index.html` y el manifest.
+- Greps: Dexie/`db` solo en `src/data/`; `navigator.*`/`serviceWorker`/`onLine`/`beforeinstallprompt`/`display-mode`/`appinstalled` solo en `src/services/platform/`; `crypto.randomUUID` solo en `src/domain/ids.ts` (+ spec); sin `toISOString().slice`, sin `CategoryScale`, sin `as unknown as`/`@ts-ignore`.
+- Pendiente QA manual en dispositivo real/preview HTTPS: instalación Android, offline real con red cortada, y update con sesión en curso (flush antes de reload).
+
+### Deuda conocida
+
+- No se probó instalación/offline/update en Chrome Android real dentro de este entorno; requiere QA en S24 (HTTPS o `adb reverse`).
+- `appVersion` sale de `package.json` (`0.1.0`); hay que incrementarla al publicar cambios de app.
+- Fases pendientes: Fase 7 (Seed opcional) si se decide, Fase 9/10 opcionales.

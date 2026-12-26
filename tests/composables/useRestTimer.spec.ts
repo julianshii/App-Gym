@@ -14,6 +14,16 @@ function createMockPlatform(): PlatformAdapter & {
 } {
   return {
     capabilities: { vibration: true, wakeLock: true, backgroundAlerts: false, share: true, persistStorage: true },
+    pwa: {
+      getSnapshot: () => ({ needRefresh: false, offlineReady: false, canInstall: false, isStandalone: false, online: true, appVersion: '0.0.0' }),
+      subscribe: () => () => undefined,
+      start: () => undefined,
+      install: async () => 'unavailable',
+      checkForUpdate: async () => false,
+      applyUpdate: async () => undefined,
+      dismissNeedRefresh: () => undefined,
+      dismissOfflineReady: () => undefined,
+    },
     vibrate: vi.fn<PlatformAdapter['vibrate']>(() => true),
     keepAwake: vi.fn(async () => async () => undefined),
     scheduleRestNotification: vi.fn<PlatformAdapter['scheduleRestNotification']>(async () => true),
