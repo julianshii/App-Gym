@@ -13,12 +13,14 @@ function createMockPlatform(): PlatformAdapter & {
   cancelRestNotification: ReturnType<typeof vi.fn<PlatformAdapter['cancelRestNotification']>>
 } {
   return {
-    capabilities: { vibration: true, wakeLock: true, backgroundAlerts: false, share: true },
+    capabilities: { vibration: true, wakeLock: true, backgroundAlerts: false, share: true, persistStorage: true },
     vibrate: vi.fn<PlatformAdapter['vibrate']>(() => true),
     keepAwake: vi.fn(async () => async () => undefined),
     scheduleRestNotification: vi.fn<PlatformAdapter['scheduleRestNotification']>(async () => true),
     cancelRestNotification: vi.fn<PlatformAdapter['cancelRestNotification']>(async () => undefined),
-    saveOrShareFile: vi.fn(async () => undefined),
+    saveOrShareFile: vi.fn<PlatformAdapter['saveOrShareFile']>(async () => 'downloaded'),
+    isStoragePersisted: vi.fn(async () => false),
+    requestPersistentStorage: vi.fn(async () => false),
   }
 }
 

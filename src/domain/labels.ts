@@ -1,4 +1,4 @@
-import type { ComparisonResult, Equipment, LoadType, MuscleGroup } from './types'
+import type { ComparisonResult, Equipment, LoadType, MuscleGroup, SetType } from './types'
 
 export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
   pecho: 'Pecho',
@@ -35,6 +35,12 @@ export const LOAD_TYPE_SHORT_LABELS: Record<LoadType, string> = {
   total: 'Total',
   por_mancuerna: 'Mancuerna',
   peso_corporal_mas_lastre: 'PC + lastre',
+}
+
+export const SET_TYPE_LABELS: Record<SetType, string> = {
+  warmup: 'Calentamiento',
+  working: 'Efectiva',
+  drop: 'Drop',
 }
 
 export const LOAD_TYPE_HELP: Record<LoadType, string> = {

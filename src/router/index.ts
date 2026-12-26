@@ -24,6 +24,8 @@ const routes: RouteRecordRaw[] = [
   { path: '/rutinas/ejercicios/:id', name: 'exercise-edit', component: () => import('@/views/ExerciseFormView.vue') },
   { path: '/ejercicios', redirect: '/rutinas?tab=exercises' },
   { path: '/estadisticas', name: 'stats', component: StatsView },
+  { path: '/historial', name: 'history', component: () => import('@/views/HistoryView.vue') },
+  { path: '/historial/:id', name: 'history-detail', component: () => import('@/views/HistorySessionDetailView.vue') },
   { path: '/peso', name: 'weight', component: WeightView },
   { path: '/ajustes', name: 'settings', component: SettingsView },
   { path: '/:pathMatch(.*)*', redirect: '/' },

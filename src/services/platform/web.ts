@@ -1,4 +1,4 @@
-import type { KeepAwakeOptions, PlatformAdapter, PlatformCapabilities } from './types'
+import type { FileShareResult, KeepAwakeOptions, PlatformAdapter, PlatformCapabilities } from './types'
 
 function isAbortError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
@@ -17,6 +17,8 @@ export class WebPlatform implements PlatformAdapter {
         typeof navigator.wakeLock?.request === 'function',
       backgroundAlerts: false,
       share: hasNavigator && typeof navigator.share === 'function',
+      persistStorage:
+        hasNavigator && typeof navigator.storage?.persist === 'function' && typeof navigator.storage.persisted === 'function',
     }
   }
 
@@ -90,16 +92,16 @@ export class WebPlatform implements PlatformAdapter {
     }
   }
 
-  async saveOrShareFile(file: File): Promise<void> {
+  async saveOrShareFile(file: File): Promise<FileShareResult> {
     if (this.capabilities.share) {
       const canShareFiles =
         typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] })
       if (canShareFiles) {
         try {
           await navigator.share({ files: [file], title: file.name })
-          return
+          return 'shared'
         } catch (error) {
-          if (isAbortError(error)) return
+          if (isAbortError(error)) return 'cancelled'
           throw error
         }
       }
@@ -107,15 +109,15 @@ export class WebPlatform implements PlatformAdapter {
         try {
           const text = await file.text()
           await navigator.share({ title: file.name, text })
-          return
+          return 'shared'
         } catch (error) {
-          if (isAbortError(error)) return
+          if (isAbortError(error)) return 'cancelled'
           throw error
         }
       }
     }
 
-    if (typeof URL === 'undefined' || typeof document === 'undefined') return
+    if (typeof URL === 'undefined' || typeof document === 'undefined') return 'downloaded'
     const url = URL.createObjectURL(file)
     try {
       const anchor = document.createElement('a')
@@ -125,8 +127,29 @@ export class WebPlatform implements PlatformAdapter {
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
+      return 'downloaded'
     } finally {
       URL.revokeObjectURL(url)
+    }
+  }
+
+  async isStoragePersisted(): Promise<boolean> {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.storage) return false
+      if (typeof navigator.storage.persisted !== 'function') return false
+      return (await navigator.storage.persisted()) === true
+    } catch {
+      return false
+    }
+  }
+
+  async requestPersistentStorage(): Promise<boolean> {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.storage) return false
+      if (typeof navigator.storage.persist !== 'function') return false
+      return (await navigator.storage.persist()) === true
+    } catch {
+      return false
     }
   }
 }

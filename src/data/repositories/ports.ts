@@ -1,3 +1,4 @@
+import type { BackupTables } from '../backup'
 import type {
   BodyWeightLog,
   CalendarDate,
@@ -94,6 +95,8 @@ export interface SettingsRepository {
 
 export interface MaintenanceRepository {
   deleteSampleData(): Promise<void>
+  snapshotTables(): Promise<BackupTables>
+  restoreTables(tables: BackupTables): Promise<void>
 }
 
 export interface Repositories {

@@ -443,6 +443,20 @@ export const useSessionStore = defineStore('session', {
         this.saving = false
       }
     },
+    resetAfterImport() {
+      this.ensureHooks()
+      sessionWriter.cancel()
+      this.draft = null
+      this.loading = false
+      this.saving = false
+      this.mutating = false
+      this.saveState = 'idle'
+      this.saveError = null
+      this.error = null
+      this.lastSavedAt = null
+      this.bodyWeightKg = null
+      this.resetReferences()
+    },
   },
 })
 

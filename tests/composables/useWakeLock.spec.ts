@@ -4,12 +4,14 @@ import type { PlatformAdapter } from '@/services/platform'
 
 function makePlatform(keepAwakeImpl: PlatformAdapter['keepAwake'], wakeLock = true): PlatformAdapter {
   return {
-    capabilities: { vibration: false, wakeLock, backgroundAlerts: false, share: false },
+    capabilities: { vibration: false, wakeLock, backgroundAlerts: false, share: false, persistStorage: false },
     vibrate: () => false,
     keepAwake: keepAwakeImpl,
     scheduleRestNotification: async () => false,
     cancelRestNotification: async () => undefined,
-    saveOrShareFile: async () => undefined,
+    saveOrShareFile: async () => 'downloaded',
+    isStoragePersisted: async () => false,
+    requestPersistentStorage: async () => false,
   }
 }
 

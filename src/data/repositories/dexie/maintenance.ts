@@ -1,8 +1,71 @@
-import type { GymDatabase } from '../../db'
-import type { Exercise, Routine, RoutineDay } from '@/domain/types'
+import type { ExerciseRow, GymDatabase, SettingRow } from '../../db'
+import { BACKUP_TABLE_NAMES, type BackupTables, type TypedSettingRow } from '../../backup'
+import type { Exercise, RangeKey, Routine, RoutineDay } from '@/domain/types'
 import type { MaintenanceRepository } from '../ports'
 import { nowIso } from './base'
 import { exerciseNameKey } from './exercises'
+
+const RANGE_KEYS: readonly string[] = ['1M', '3M', '6M', '1A', 'all']
+
+function isRangeKey(value: unknown): value is RangeKey {
+  return typeof value === 'string' && RANGE_KEYS.includes(value)
+}
+
+function stripNameKey(row: ExerciseRow): Exercise {
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    name: row.name,
+    primaryMuscle: row.primaryMuscle,
+    secondaryMuscles: row.secondaryMuscles,
+    equipment: row.equipment,
+    loadType: row.loadType,
+    incrementKg: row.incrementKg,
+    restSec: row.restSec,
+    notes: row.notes,
+    archived: row.archived,
+    isSample: row.isSample,
+  }
+}
+
+function toBackupSettingRows(rows: readonly SettingRow[]): TypedSettingRow[] {
+  const result: TypedSettingRow[] = []
+  for (const row of rows) {
+    switch (row.key) {
+      case 'activeRoutineId':
+      case 'lastStatsExerciseId':
+        result.push({
+          key: row.key,
+          value: typeof row.value === 'string' ? row.value : null,
+          updatedAt: row.updatedAt,
+        })
+        break
+      case 'lastStatsRange':
+        if (isRangeKey(row.value)) {
+          result.push({ key: row.key, value: row.value, updatedAt: row.updatedAt })
+        }
+        break
+      case 'seedDismissed':
+        result.push({
+          key: row.key,
+          value: typeof row.value === 'boolean' ? row.value : false,
+          updatedAt: row.updatedAt,
+        })
+        break
+      case 'lastBackupAt':
+        result.push({
+          key: row.key,
+          value: typeof row.value === 'string' ? row.value : null,
+          updatedAt: row.updatedAt,
+        })
+        break
+      case 'restTimer':
+        break
+    }
+  }
+  return result
+}
 
 export class DexieMaintenanceRepository implements MaintenanceRepository {
   private readonly database: GymDatabase
@@ -209,6 +272,63 @@ export class DexieMaintenanceRepository implements MaintenanceRepository {
         })
       },
     )
+  }
+
+  async snapshotTables(): Promise<BackupTables> {
+    return this.database.transaction('r', [...BACKUP_TABLE_NAMES], async () => {
+      const [exercises, routines, routineDays, routineDayExercises, workoutSessions, sessionExercises, setLogs, bodyWeightLogs, settings] =
+        await Promise.all([
+          this.database.exercises.toArray(),
+          this.database.routines.toArray(),
+          this.database.routineDays.toArray(),
+          this.database.routineDayExercises.toArray(),
+          this.database.workoutSessions.toArray(),
+          this.database.sessionExercises.toArray(),
+          this.database.setLogs.toArray(),
+          this.database.bodyWeightLogs.toArray(),
+          this.database.settings.toArray(),
+        ])
+      return {
+        exercises: exercises.map(stripNameKey),
+        routines,
+        routineDays,
+        routineDayExercises,
+        workoutSessions,
+        sessionExercises,
+        setLogs,
+        bodyWeightLogs,
+        settings: toBackupSettingRows(settings),
+      }
+    })
+  }
+
+  async restoreTables(tables: BackupTables): Promise<void> {
+    await this.database.transaction('rw', [...BACKUP_TABLE_NAMES], async () => {
+      await this.database.exercises.clear()
+      await this.database.routines.clear()
+      await this.database.routineDays.clear()
+      await this.database.routineDayExercises.clear()
+      await this.database.workoutSessions.clear()
+      await this.database.sessionExercises.clear()
+      await this.database.setLogs.clear()
+      await this.database.bodyWeightLogs.clear()
+      await this.database.settings.clear()
+
+      await this.database.exercises.bulkPut(
+        tables.exercises.map((exercise) => ({
+          ...exercise,
+          nameKey: exerciseNameKey(exercise.name, exercise.archived),
+        })),
+      )
+      await this.database.routines.bulkPut([...tables.routines])
+      await this.database.routineDays.bulkPut([...tables.routineDays])
+      await this.database.routineDayExercises.bulkPut([...tables.routineDayExercises])
+      await this.database.workoutSessions.bulkPut([...tables.workoutSessions])
+      await this.database.sessionExercises.bulkPut([...tables.sessionExercises])
+      await this.database.setLogs.bulkPut([...tables.setLogs])
+      await this.database.bodyWeightLogs.bulkPut([...tables.bodyWeightLogs])
+      await this.database.settings.bulkPut([...tables.settings])
+    })
   }
 
   private async bulkDelete(

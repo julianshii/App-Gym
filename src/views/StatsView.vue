@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import TimeSeriesBarChart from '@/components/charts/TimeSeriesBarChart.vue'
 import TimeSeriesChart, {
   type TimeSeriesDataset,
@@ -53,6 +54,7 @@ interface SelectedPoint {
   date: CalendarDate
 }
 
+const router = useRouter()
 const store = useStatsStore()
 const pickerOpen = ref(false)
 const trendHelpOpen = ref(false)
@@ -280,7 +282,11 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-5 pb-4">
-    <PageHeader title="Estadísticas" subtitle="Progreso derivado de tus series" />
+    <PageHeader title="Estadísticas" subtitle="Progreso derivado de tus series">
+      <template #actions>
+        <BaseButton variant="secondary" size="sm" @click="router.push('/historial')">Historial</BaseButton>
+      </template>
+    </PageHeader>
 
     <p
       v-if="store.error"

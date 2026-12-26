@@ -7,6 +7,7 @@ describe('WebPlatform', () => {
   const originalShare = navigator.share
   const originalCanShare = navigator.canShare
   const originalNotification = globalThis.Notification
+  const originalStorage = navigator.storage
 
   beforeEach(() => {
     vi.useFakeTimers()
@@ -19,6 +20,7 @@ describe('WebPlatform', () => {
     Object.defineProperty(navigator, 'wakeLock', { value: originalWakeLock, configurable: true })
     Object.defineProperty(navigator, 'share', { value: originalShare, configurable: true })
     Object.defineProperty(navigator, 'canShare', { value: originalCanShare, configurable: true })
+    Object.defineProperty(navigator, 'storage', { value: originalStorage, configurable: true })
     Object.defineProperty(globalThis, 'Notification', { value: originalNotification, configurable: true })
   })
 
@@ -29,6 +31,10 @@ describe('WebPlatform', () => {
       configurable: true,
     })
     Object.defineProperty(navigator, 'share', { value: vi.fn(), configurable: true })
+    Object.defineProperty(navigator, 'storage', {
+      value: { persist: vi.fn(), persisted: vi.fn() },
+      configurable: true,
+    })
 
     const platform = createWebPlatform()
     expect(platform.capabilities).toEqual({
@@ -36,6 +42,7 @@ describe('WebPlatform', () => {
       wakeLock: true,
       backgroundAlerts: false,
       share: true,
+      persistStorage: true,
     })
   })
 
@@ -92,21 +99,21 @@ describe('WebPlatform', () => {
     expect(created).toEqual([{ title: 'Listo', options: { body: 'Próxima serie' } }])
   })
 
-  it('shares via navigator.share when supported and ignores AbortError', async () => {
+  it('shares via navigator.share when supported and reports cancellation on AbortError', async () => {
     const share = vi.fn(async () => undefined)
     Object.defineProperty(navigator, 'share', { value: share, configurable: true })
     Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true })
 
     const platform = createWebPlatform()
     const file = new File(['hola'], 'resumen.txt', { type: 'text/plain' })
-    await platform.saveOrShareFile(file)
+    await expect(platform.saveOrShareFile(file)).resolves.toBe('shared')
     expect(share).toHaveBeenCalledTimes(1)
 
     share.mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
-    await expect(platform.saveOrShareFile(file)).resolves.toBeUndefined()
+    await expect(platform.saveOrShareFile(file)).resolves.toBe('cancelled')
 
     share.mockRejectedValueOnce({ name: 'AbortError' })
-    await expect(platform.saveOrShareFile(file)).resolves.toBeUndefined()
+    await expect(platform.saveOrShareFile(file)).resolves.toBe('cancelled')
   })
 
   it('falls back to text share when canShare(files) is false for text files', async () => {
@@ -116,7 +123,7 @@ describe('WebPlatform', () => {
 
     const platform = createWebPlatform()
     const file = new File(['Resumen de pecho'], 'resumen.txt', { type: 'text/plain;charset=utf-8' })
-    await platform.saveOrShareFile(file)
+    await expect(platform.saveOrShareFile(file)).resolves.toBe('shared')
     expect(share).toHaveBeenCalledWith({ title: 'resumen.txt', text: 'Resumen de pecho' })
   })
 
@@ -128,9 +135,45 @@ describe('WebPlatform', () => {
 
     const platform = createWebPlatform()
     const file = new File(['hola'], 'resumen.txt', { type: 'text/plain' })
-    await platform.saveOrShareFile(file)
+    await expect(platform.saveOrShareFile(file)).resolves.toBe('downloaded')
     expect(createUrl).toHaveBeenCalledWith(file)
     expect(clickSpy).toHaveBeenCalledTimes(1)
     expect(revokeUrl).toHaveBeenCalledWith('blob:mock')
+  })
+
+  it('reports persistent storage state and handles missing or failing navigator.storage', async () => {
+    const persisted = vi.fn(async () => true)
+    const persist = vi.fn(async () => true)
+    Object.defineProperty(navigator, 'storage', { value: { persisted, persist }, configurable: true })
+
+    const platform = createWebPlatform()
+    await expect(platform.isStoragePersisted()).resolves.toBe(true)
+    await expect(platform.requestPersistentStorage()).resolves.toBe(true)
+    expect(persisted).toHaveBeenCalledTimes(1)
+    expect(persist).toHaveBeenCalledTimes(1)
+
+    Object.defineProperty(navigator, 'storage', {
+      value: {
+        persisted: vi.fn(async () => false),
+        persist: vi.fn(async () => false),
+      },
+      configurable: true,
+    })
+    await expect(platform.isStoragePersisted()).resolves.toBe(false)
+    await expect(platform.requestPersistentStorage()).resolves.toBe(false)
+
+    Object.defineProperty(navigator, 'storage', { value: undefined, configurable: true })
+    await expect(platform.isStoragePersisted()).resolves.toBe(false)
+    await expect(platform.requestPersistentStorage()).resolves.toBe(false)
+
+    Object.defineProperty(navigator, 'storage', {
+      value: {
+        persisted: vi.fn(async () => Promise.reject(new Error('denied'))),
+        persist: vi.fn(async () => Promise.reject(new Error('denied'))),
+      },
+      configurable: true,
+    })
+    await expect(platform.isStoragePersisted()).resolves.toBe(false)
+    await expect(platform.requestPersistentStorage()).resolves.toBe(false)
   })
 })

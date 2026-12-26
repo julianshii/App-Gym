@@ -374,3 +374,38 @@ settings:              'key',
 - QA visual/táctil real en Samsung Galaxy S24 (360×780 / 412×915) para validar tooltips, leyenda compacta y targets de los filtros de estadísticas.
 - El chunk principal de Vite supera el aviso de 500 kB por import estático de vistas; no se particionó para no adelantar optimizaciones de Fase 8.
 - Fases pendientes del roadmap: Fase 6 (Historial y backup JSON/CSV), Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel) y Fase 9/10 opcionales.
+
+## Fase 6 — Historial y backup (completada)
+
+### Qué se hizo
+
+- `src/services/platform/*`: `saveOrShareFile` retorna `FileShareResult` (`shared` | `downloaded` | `cancelled`); se agregó `isStoragePersisted()`/`requestPersistentStorage()` con degradación segura si `navigator.storage` no existe o falla. `main.ts` solicita persistencia al arrancar con `void platform.requestPersistentStorage()` (sin romper inicio).
+- `src/components/ui/ConfirmSheet.vue`: prop opcional `requireCheckbox` (un solo sheet destructivo), bloqueo de confirmación hasta tildar y reset al cerrar.
+- `src/domain/labels.ts`: `SET_TYPE_LABELS` compartido.
+- `src/data/backup.ts` + ports/repos Dexie: `BackupTables`/`TypedSettingRow`/`BACKUP_TABLE_NAMES` (9 tablas; `settings` sin `restTimer`, `exercises` sin `nameKey`). `snapshotTables()` excluye `restTimer` y quita `nameKey`; `restoreTables()` ejecuta `clear()` + `bulkPut` en una sola transacción `rw` sobre las 9 tablas y recalcula `exerciseNameKey`.
+- `src/services/backup.ts`: validación Zod (`z.uuid()`, `z.iso.date()`, `z.iso.datetime()`, enums, `z.discriminatedUnion('key')` con `lastBackupAt`), `APP_ID`/`BACKUP_SCHEMA_VERSION=1`, mensaje claro para versión no soportada, validación previa en seco, IDs únicos, `nameKey` activo derivado único, `bodyWeightLogs.date`/`settings.key` únicos, máximo una sesión `in_progress`, FKs estrictas (`routineDays.routineId`, `routineDayExercises.{routineDayId,exerciseId}`, `sessionExercises.{sessionId,exerciseId}`, `setLogs.sessionExerciseId`, `settings.activeRoutineId/lastStatsExerciseId` activos válidos). `workoutSessions.dayId` se valida solo como UUID nullable (sin FK estricta, ver hallazgo). `sanitizeBackupPreferences()` nulifica `activeRoutineId`/`lastStatsExerciseId` huérfanos al parsear/importar. Export JSON solo actualiza `lastBackupAt` si el resultado no es `cancelled`; import reemplaza todo atómicamente.
+- CSV sesiones (`buildSessionsCsv`/`exportSessionsCsv`): UTF-8 con BOM, separador `;`, CRLF, coma decimal sin separador de miles, escape RFC 4180, `SET_TYPE_LABELS`, `setVolume` recalculado, `nearestBodyWeight`, `Sí/No` para completada.
+- `src/services/history.ts`: listado de sesiones `completed` (fecha desc), carga/edición/borrado solo de completadas. `updateCompletedSession` preserva snapshots/timestamps de sesión, valida fecha no futura y `endedAt >= startedAt`, renumera con `renumberSets`, normaliza `order`, borra en cascada ejercicios/series quitados dentro de transacción `['workoutSessions','sessionExercises','setLogs']` y recalcula stats por derivación.
+- UI: rutas `/historial` y `/historial/:id`; `HistoryView.vue` (búsqueda por ejercicio/día/fecha, duración/resumen, estado vacío); `HistorySessionDetailView.vue` (edición con `NumberStepper` sin clampeo silencioso, fecha `max=today`, borrado con `ConfirmSheet` + checkbox, enlace a resumen); `SettingsView.vue` (acceso a historial, export/import JSON con validación en seco + conteos + aviso de sesión en curso, reseteo de `input.value`, recarga de stores y `sessionStore.resetAfterImport()/loadActive()` tras importar, CSV con nota Excel es-AR, estado persistencia + solicitud); `StatsView.vue` suma enlace a historial. Sin tocar las 5 pestañas de la bottom nav.
+- `sessionStore.resetAfterImport()` cancela el writer pendiente y limpia estado en memoria para no sobrescribir la DB restaurada.
+
+### Decisiones
+
+- `settings.activeRoutineId` y `settings.lastStatsExerciseId` huérfanos se sanean a `null` al validar/importar (no rechazan el backup); el resto de FKs quedan estrictas.
+- `workoutSessions.dayId` no tiene FK estricta en backup porque `DexieRoutineRepository.deleteCascade()` borra `routineDayExercises`/`routineDays`/`routines` y no toca `workoutSessions` (snapshot histórico válido).
+- `ConfirmSheet` mantiene un único modal con checkbox explícito; la “doble confirmación” no usa segundo modal.
+- La edición de historial no permite agregar ejercicios nuevos (solo editar/quitar existentes y sus series), preservando snapshots.
+- `NumberStepper` en historial se usa sin `min` para no clampear silenciosamente valores inválidos; la validación queda en `history.ts`.
+
+### Verificación
+
+- `npm run check`: verde (`vue-tsc --noEmit`, 33 archivos / 339 tests, `vite build`).
+- Greps: Dexie/`db` solo en `src/data/`; `navigator.*` solo en `src/services/platform/`; `crypto.randomUUID` solo en `src/domain/ids.ts` (+ spec); sin `toISOString().slice`, sin `CategoryScale`, sin `as unknown as`/`@ts-ignore`.
+- Tests nuevos/cubiertos: round-trip JSON, `cancelled` no actualiza `lastBackupAt`, inválidos/versión no soportada/huérfanos con tabla+fila, rollback mid-transaction, `dayId` huérfano válido, saneo de `settings.activeRoutineId`/`lastStatsExerciseId`, CSV BOM/`;`/CRLF/coma decimal/RFC 4180, historial (listado, edición + renumeración + stats recalculados, fecha futura/`endedAt < startedAt` sin mutar, borrado en cascada sin tocar catálogo), `ConfirmSheet` con checkbox y reset, plataforma storage soportado/denegado/ausente/error.
+
+### Deuda conocida
+
+- No se agregó vista/store nuevo para “sesiones por ejercicio” separado del historial; el historial cumple búsqueda por ejercicio y navegación al detalle.
+- El chunk principal de Vite sigue >500 kB (warning preexistente).
+- QA visual/táctil real en Samsung Galaxy S24 (360×780 / 412×915) para inputs/date/file picker y sheet de importación.
+- Fases pendientes: Fase 7 (Seed opcional), Fase 8 (PWA offline/Vercel, versión en Ajustes, `registerType: 'prompt'` + `flushActiveSession()`), Fase 9/10 opcionales.

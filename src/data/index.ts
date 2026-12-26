@@ -17,6 +17,8 @@ export type {
   WorkoutSessionRepository,
 } from './repositories/ports'
 export type { Repositories } from './repositories/ports'
+export type { BackupTables, TypedSettingRow } from './backup'
+export { BACKUP_TABLE_NAMES } from './backup'
 export type { GymDatabase } from './db'
 
 export function createRepositories(database: GymDatabase = db): Repositories {
